@@ -456,6 +456,8 @@ struct BandRad: View {
 
     private var inom: Bool {
         guard let v = värde, let o = område else { return true }
+        // BESLUT B166. Med skala avgörs det med samma upplösning som talen visas: "51" bredvid kanten "51" är inom.
+        if let sk = skala { return sk.inom(v, o) }
         return o.contains(v)
     }
 
@@ -501,14 +503,22 @@ struct BandRad: View {
                         let (a, b): (String, String) = sk.kanter(o)
                         let la: CGFloat = BandRad.etikettbredd(a)
                         let lb: CGFloat = BandRad.etikettbredd(b)
-                        let (xa, xb) = BandRad.kantplatser(x0: CGFloat(plats(o.lowerBound)) * w,
-                                                           x1: CGFloat(plats(o.upperBound)) * w, la: la, lb: lb, w: w)
-                        Text(a).font(Tema.mono(10, .medium)).foregroundStyle(Tema.dim).fixedSize()
-                            .frame(width: la, alignment: .center)
-                            .offset(x: xa, y: 16)
-                        Text(b).font(Tema.mono(10, .medium)).foregroundStyle(Tema.dim).fixedSize()
-                            .frame(width: lb, alignment: .center)
-                            .offset(x: xb, y: 16)
+                        let x0: CGFloat = CGFloat(plats(o.lowerBound)) * w
+                        let x1: CGFloat = CGFloat(plats(o.upperBound)) * w
+                        if a == b {
+                            // Bandet är smalare än ett steg: ett tal mitt under det.
+                            Text(a).font(Tema.mono(10, .medium)).foregroundStyle(Tema.dim).fixedSize()
+                                .frame(width: la, alignment: .center)
+                                .offset(x: min(w - la, max(0, (x0 + x1) / 2 - la / 2)), y: 16)
+                        } else {
+                            let (xa, xb) = BandRad.kantplatser(x0: x0, x1: x1, la: la, lb: lb, w: w)
+                            Text(a).font(Tema.mono(10, .medium)).foregroundStyle(Tema.dim).fixedSize()
+                                .frame(width: la, alignment: .center)
+                                .offset(x: xa, y: 16)
+                            Text(b).font(Tema.mono(10, .medium)).foregroundStyle(Tema.dim).fixedSize()
+                                .frame(width: lb, alignment: .center)
+                                .offset(x: xb, y: 16)
+                        }
                     }
                     if let v = värde {
                         ZStack {
@@ -551,9 +561,8 @@ struct BandRad: View {
     static let talstorlek: CGFloat = 22
 }
 
-/// BESLUT B166 · METOD M19. Hur en rads tal skrivs, och dess upplösning: bandets kanter avrundas **inåt** till ett
-/// steg, så att ett tal som står utanför bandet aldrig visas lika med kanten ("45" utanför en kant på 45,4 står mot
-/// "46"). Är bandet smalare än ett steg skrivs kanterna som de är.
+/// BESLUT B166 · METOD M19. Hur en rads tal skrivs, och dess upplösning (`steg`). Kanterna skrivs som talen, och om
+/// talet ligger inom eller utanför avgörs med samma upplösning, så att det som syns och färgen säger samma sak.
 struct Skala {
     let steg: Double
     let text: (Double) -> String
@@ -565,12 +574,12 @@ struct Skala {
     static let avvikelse = Skala(steg: 0.1) { (x: Double) -> String in Fmt.signedDegrees(x) }
     static let procent = Skala(steg: 1) { (x: Double) -> String in "\(Int(x.rounded()))%" }
 
-    func kanter(_ o: ClosedRange<Double>) -> (String, String) {
-        // En liten marginal mot flyttalens brus (0,3 / 0,1 blir 2,999…).
-        let a: Double = (o.lowerBound / steg - 1e-9).rounded(.up) * steg
-        let b: Double = (o.upperBound / steg + 1e-9).rounded(.down) * steg
-        if a > b { return (text(o.lowerBound), text(o.upperBound)) }
-        return (text(a), text(b))
+    func kanter(_ o: ClosedRange<Double>) -> (String, String) { (text(o.lowerBound), text(o.upperBound)) }
+
+    /// Inom när det avrundade talet ligger mellan de avrundade kanterna (samma avrundning som `Fmt`).
+    func inom(_ v: Double, _ o: ClosedRange<Double>) -> Bool {
+        let r: (Double) -> Double = { (x: Double) -> Double in (x / steg).rounded() }
+        return r(o.lowerBound) <= r(v) && r(v) <= r(o.upperBound)
     }
 }
 
