@@ -456,6 +456,9 @@ struct BandRad: View {
 
     private var inom: Bool {
         guard let v = värde, let o = område else { return true }
+        // BESLUT B166. Visar talet samma sak som en kant ("45" mot kanten "45") räknas det som inom i färgen: en
+        // skillnad som avrundningen gömmer ska inte se ut som en avvikelse.
+        if let f = skala, f(v) == f(o.lowerBound) || f(v) == f(o.upperBound) { return true }
         return o.contains(v)
     }
 
