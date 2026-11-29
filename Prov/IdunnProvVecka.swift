@@ -1,6 +1,7 @@
-// RITAR FLIKEN PASS I VILA OCH VECKANS SIDA TILL PNG (BESLUT B133, BESLUT B134, METOD M72, METOD M78): fliken med veckokortet
-// och raderna (`flik-pass`, `flik-pass-forslag`, `flik-pass-utan-maxpuls`), bladet Vad ska du göra? (`start-blad`) och
-// veckans sida i V, M, 6M och Å (`traning-v`, `traning-m`, `traning-6m`, `traning-ar`, `traning-utan-maxpuls`).
+// RITAR FLIKEN PASS I VILA OCH VECKANS SIDA TILL PNG (BESLUT B133, BESLUT B134, BESLUT B163, METOD M78, METOD M88): fliken
+// med veckan som den är (`flik-pass`, `flik-pass-forslag`, `flik-pass-tom-vecka`), Alla pass (`alla-pass`), bladet Vad ska
+// du göra? (`start-blad`) och veckans sida i V, M, 6M och Å (`traning-v`, `traning-m`, `traning-6m`, `traning-ar`,
+// `traning-utan-maxpuls`).
 //
 // DATAN ÄR PÅHITTAD: stoppade pass med en puls per sekund kring ett fast värde, och spår som slingor kring en påhittad
 // punkt. Riktiga pass och positioner får aldrig in här — CLAUDE.md §Dataregeln. Egna kopior av ritverktygen, som
@@ -116,21 +117,28 @@ final class IdunnProvVecka: XCTestCase {
     func testRitaVeckan() throws {
         let idag: Int = KonditionModell.idag(nu: nu)
         let alla: [Pass] = passen(idag: idag)
-        let med: PassWeek.Overview = PassVecka.oversikt(alla, maxpuls: maxPuls, idag: idag)
-        let utan: PassWeek.Overview = PassVecka.oversikt(alla, maxpuls: nil, idag: idag)
-        XCTAssertEqual(med.current.passes, 2, "bastun räknas inte")
-        XCTAssertTrue(med.hasTraining)
+        // BESLUT B163. Veckan som den är: alla stoppade pass, också bastun.
+        let måndag: Int = PassWeek.weekStart(day: idag)
+        let dagar: [[Pass]] = PassDays.days(alla, weekStart: måndag,
+                                            dayOf: { (p: Pass) -> Int in KonditionModell.dag(för: p) })
+        XCTAssertEqual(dagar.reduce(0) { (s: Int, d: [Pass]) -> Int in s + d.count }, 3, "bastun är med")
 
         let bastu: PassDetection.Candidate = förslag(kind: .bastu, minuter: 22, timmarFöre: 3)
         let utanTyp: PassDetection.Candidate = förslag(kind: nil, minuter: 41, timmarFöre: 26)
 
-        try fånga(PassScreen(phase: .idle, pass: nil, now: nu, saved: alla, vecka: med, veckaMedMaxpuls: true),
+        try fånga(PassScreen(phase: .idle, pass: nil, now: nu, saved: alla),
                   namn: "flik-pass", höjd: 1_500)
-        try fånga(PassScreen(phase: .idle, pass: nil, now: nu, saved: alla, förslag: [bastu, utanTyp],
-                             vecka: med, veckaMedMaxpuls: true),
+        try fånga(PassScreen(phase: .idle, pass: nil, now: nu, saved: alla, förslag: [bastu, utanTyp]),
                   namn: "flik-pass-forslag", höjd: 1_700)
-        try fånga(PassScreen(phase: .idle, pass: nil, now: nu, saved: alla, vecka: utan, veckaMedMaxpuls: false),
-                  namn: "flik-pass-utan-maxpuls", höjd: 1_500)
+        // Utan pass den här veckan: remsan tom, och Alla pass kvar.
+        try fånga(PassScreen(phase: .idle, pass: nil, now: nu, saved: alla.filter { (p: Pass) -> Bool in
+                                 KonditionModell.dag(för: p) < måndag }),
+                  namn: "flik-pass-tom-vecka", höjd: 1_200)
+        try fånga(NavigationStack {
+                      AllaPassSida(pass: alla, idag: idag, maxpuls: maxPuls, zonMaxpuls: maxPuls,
+                                   öppna: { (_: Pass) -> Void in })
+                  },
+                  namn: "alla-pass", höjd: 2_000)
         try fånga(StartBlad(starta: { (_: StartBlad.Val) -> Void in }).background(Tema.card),
                   namn: "start-blad", höjd: 500)
 

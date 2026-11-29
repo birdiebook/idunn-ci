@@ -1,7 +1,7 @@
 import Foundation
 import Night
 
-/// BESLUT B65 · BESLUT B161 · METOD M53
+/// BESLUT B65 · BESLUT B164 · METOD M53
 /// Idunns nätter som sömnbehovet räknar med (`Trends.IdunNight`, samma nätter som vyerna ser): bara nätter ur K18,
 /// för bara de har en sömnperiod och en sovtid (METOD M26, M37), och bara med minst `Trends.minValidWindows` giltiga
 /// fönster (METOD M14), samma gräns som vyerna. En gammal inspelning, eller en natt som bandet bara hörde en bit av,
@@ -11,7 +11,7 @@ extension SleepNight {
     /// räknas som en natt. Insomning och uppvaknande tas ur nattens minuter (METOD M52) och annars ur sömnperioden
     /// (en sammanfattning från före D2).
     public init?(_ n: Trends.IdunNight) {
-        // BESLUT B161. En natt som vyerna inte visar (för lite av natten hördes) är en natt som saknas, inte en kort
+        // BESLUT B164. En natt som vyerna inte visar (för lite av natten hördes) är en natt som saknas, inte en kort
         // natt: annars blev skulden ett helt behov större för en natt som inte syntes.
         guard n.source == .k18, n.validWindows >= Trends.minValidWindows,
               let timmar = n.sleepHours, timmar > 0 else { return nil }
@@ -33,7 +33,7 @@ extension SleepNight {
 }
 
 extension SleepNeed {
-    /// METOD M53 · BESLUT B65 · BESLUT B161. En natt per uppvakningsdag ur Idunns nätter, äldst först. Finns två
+    /// METOD M53 · BESLUT B65 · BESLUT B164. En natt per uppvakningsdag ur Idunns nätter, äldst först. Finns två
     /// nätter ur K18 samma dag gäller den med längst sovtid. Nätter under `Trends.minValidWindows` giltiga fönster
     /// (METOD M14) räknas inte, som i vyerna: där hördes för lite av natten för att sovtiden ska säga något.
     public static func nights(_ idun: [Trends.IdunNight]) -> [SleepNight] {

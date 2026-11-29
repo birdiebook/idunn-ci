@@ -16,11 +16,6 @@ struct PassView: View {
     /// BESLUT B110. Konditionen: kortet, skärmen och steptestets värden.
     @ObservedObject private var kondition = KonditionModell.shared
 
-    /// BESLUT B126. Maxpulsen för veckans belastning och zoner, som för sidorna.
-    private var veckaMaxpuls: Double? {
-        kondition.maxpuls ?? PassLoad.maxPulse(from: controller.saved)
-    }
-
     var body: some View {
         PassScreen(phase: controller.state.phase, pass: controller.state.pass, now: controller.now,
                    saved: controller.saved,
@@ -42,9 +37,7 @@ struct PassView: View {
                                         läggTillManuellt: { controller.läggTillManuellt($0, start: $1, stopp: $2) }),
                    kondition: PassKondition(modell: kondition, slut: controller.steptestSlut,
                                           slag: controller.steptestSlag),
-                   förslag: controller.förslag,
-                   vecka: PassVecka.oversikt(controller.saved, maxpuls: veckaMaxpuls),
-                   veckaMedMaxpuls: veckaMaxpuls != nil)
+                   förslag: controller.förslag)
         .alert("Pass", isPresented: Binding(
             get: { controller.problem != nil },
             set: { if !$0 { controller.problem = nil } }
@@ -149,9 +142,6 @@ struct PassScreen: View {
     var kondition = PassKondition()
     /// BESLUT B121 · METOD M69. Förslag ur bandets historik, senaste först.
     let förslag: [PassDetection.Candidate]
-    /// BESLUT B126 · METOD M72. Veckan hittills och de fyra före; `nil` ger inget kort.
-    let vecka: PassWeek.Overview?
-    let veckaMedMaxpuls: Bool
 
     @State private var openedID: UUID?
     @State private var valtFörslag: Förslagsval?
@@ -160,12 +150,13 @@ struct PassScreen: View {
     @State private var konditionÖppen = false
     @State private var startBlad = false
     @State private var traningÖppen = false
-    @State private var visaAlla = false
+    /// BESLUT B163. Dagen som valts i veckans remsa; `nil` ger den förvalda (i dag, annars senaste dagen med pass).
+    @State private var valdDag: Int?
+    @State private var allaÖppen = false
 
     /// Egen init, så att `@State private` inte kan göra den osynlig för andra filer.
     init(phase: PassRecorder.Phase, pass: Pass?, now: Date, saved: [Pass], actions: PassActions = PassActions(),
-         kondition: PassKondition = PassKondition(), förslag: [PassDetection.Candidate] = [],
-         vecka: PassWeek.Overview? = nil, veckaMedMaxpuls: Bool = false) {
+         kondition: PassKondition = PassKondition(), förslag: [PassDetection.Candidate] = []) {
         self.phase = phase
         self.pass = pass
         self.now = now
@@ -173,8 +164,6 @@ struct PassScreen: View {
         self.actions = actions
         self.kondition = kondition
         self.förslag = förslag
-        self.vecka = vecka
-        self.veckaMedMaxpuls = veckaMedMaxpuls
     }
 
     private struct Förslagsval: Identifiable {
@@ -242,6 +231,12 @@ struct PassScreen: View {
                                zonMaxpuls: kondition.maxpuls?.bpm ?? PassLoad.maxPulse(from: saved),
                                close: { openedID = nil })
                 }
+            }
+            // BESLUT B163. Alla pass, vecka för vecka.
+            .navigationDestination(isPresented: $allaÖppen) {
+                AllaPassSida(pass: saved, idag: passIdag, maxpuls: kondition.maxpuls?.bpm,
+                             zonMaxpuls: kondition.maxpuls?.bpm ?? PassLoad.maxPulse(from: saved),
+                             öppna: { (p: Pass) -> Void in openedID = p.id })
             }
             // BESLUT B134. Veckokortet öppnar veckans sida.
             .navigationDestination(isPresented: $traningÖppen) {
@@ -326,9 +321,24 @@ struct PassScreen: View {
             // BESLUT B158. Ett pass som inte hittades: lägg till det för hand.
             PassManuellKnapp(öppna: { manuellBlad = true })
 
-            // BESLUT B126 · BESLUT B133. Veckan hittills i två rutor; hela kortet öppnar veckans sida.
-            if let v = vecka, v.hasTraining {
-                VeckaRutor(oversikt: v, harMaxpuls: veckaMedMaxpuls, öppna: { traningÖppen = true })
+            // BESLUT B163 · METOD M88. Veckan som den är: remsan dag för dag och tiden per typ, utan jämförelse; pilen
+            // öppnar Träningen. Den valda dagens pass står under kortet.
+            if !saved.isEmpty {
+                let måndag: Int = PassWeek.weekStart(day: passIdag)
+                let dagar: [[Pass]] = PassDays.days(saved, weekStart: måndag,
+                                                    dayOf: { (p: Pass) -> Int in KonditionModell.dag(för: p) })
+                let dag: Int? = valdDag.flatMap { (d: Int) -> Int? in
+                    d >= måndag && d < måndag + 7 && !dagar[d - måndag].isEmpty ? d : nil
+                } ?? VeckaKort.förvald(dagar, måndag: måndag, idag: passIdag)
+                VeckaKort(dagar: dagar,
+                          typer: PassDays.kinds(saved, fromDay: måndag,
+                                                dayOf: { (p: Pass) -> Int in KonditionModell.dag(för: p) }),
+                          måndag: måndag, idag: passIdag, vald: dag,
+                          välj: { (d: Int) -> Void in valdDag = d },
+                          öppna: { traningÖppen = true })
+                if let d = dag {
+                    dagensPass(dagar[d - måndag], dag: d)
+                }
             }
 
             // BESLUT B110. Konditionen som ett kort när ett tal finns.
@@ -354,32 +364,25 @@ struct PassScreen: View {
                                 inteEtt: { (f: PassDetection.Candidate) -> Void in actions.taBortFörslag(f) })
             }
 
+            // BESLUT B163. Äldre pass ligger bakom Alla pass i stället för en lista här.
             if !saved.isEmpty {
-                let synliga: [Pass] = visaAlla ? saved : Array(saved.prefix(5))
-                let mp: Double? = kondition.maxpuls?.bpm ?? PassLoad.maxPulse(from: saved)
-                HStack {
-                    Text("Senaste passen").font(.headline).foregroundStyle(Tema.text)
-                    Spacer(minLength: 0)
-                    if saved.count > 5 {
-                        Button { visaAlla.toggle() } label: {
-                            Text(visaAlla ? "Färre" : "Alla")
-                                .font(.system(size: 13))
-                                .foregroundStyle(Tema.dim)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.top, 4)
-                VStack(spacing: 8) {
-                    ForEach(synliga) { (p: Pass) in
-                        Button { openedID = p.id } label: {
-                            PassRow(pass: p, maxpuls: kondition.maxpuls?.bpm, zonMaxpuls: mp, idag: passIdag)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
+                AllaPassKnapp(antal: saved.filter(PassDays.shows).count, öppna: { allaÖppen = true })
             }
         }
+    }
+
+    /// BESLUT B163. Den valda dagens pass, en rad per pass (raden säger dagen), som öppnar passet.
+    private func dagensPass(_ passen: [Pass], dag: Int) -> some View {
+        let mp: Double? = kondition.maxpuls?.bpm ?? PassLoad.maxPulse(from: saved)
+        return VStack(alignment: .leading, spacing: 8) {
+            ForEach(passen) { (p: Pass) in
+                Button { openedID = p.id } label: {
+                    PassRow(pass: p, maxpuls: kondition.maxpuls?.bpm, zonMaxpuls: mp, idag: passIdag)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: Pågår
@@ -550,8 +553,8 @@ struct PassScreen: View {
 
 // MARK: - Sparade pass
 
-/// BESLUT B133. En rad i listan över de senaste passen: ikon, titel, dag, zonremsa, tid och snittpuls.
-private struct PassRow: View {
+/// BESLUT B133 · BESLUT B163. En rad för ett sparat pass: ikon, titel, dag, zonremsa, tid och snittpuls.
+struct PassRow: View {
     let pass: Pass
     /// BESLUT B111. Maxpulsen, för konditionstalet i ett steptest; `nil` ger snittet som för andra pass.
     var maxpuls: Double? = nil

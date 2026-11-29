@@ -88,7 +88,7 @@ final class IdunNightsTests: XCTestCase {
         XCTAssertNil(SleepNight(utan))
     }
 
-    /// BESLUT B161. En natt som bandet bara hörde en bit av (färre giltiga fönster än vyerna kräver) saknas: den visas
+    /// BESLUT B164. En natt som bandet bara hörde en bit av (färre giltiga fönster än vyerna kräver) saknas: den visas
     /// inte, och skulden står still över den i stället för att växa med nästan ett helt behov.
     func testNattenSomBaraHördesEnBitSaknasOchSkuldenStårStill() throws {
         let dag = WakeDay(daysSince1970: 20_000)

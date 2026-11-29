@@ -157,6 +157,17 @@ enum PassFlikText {
         return "\(m / 60):" + String(format: "%02d", m % 60)
     }
 
+    /// BESLUT B163. Veckodagen kort: "må", "ti" …
+    static func veckodagKort(_ dag: Int) -> String { dagarKort[plats(dag)] }
+
+    /// BESLUT B163. Rubriken för en vecka i Alla pass: "Den här veckan", "Förra veckan", annars "Vecka 46".
+    static func veckorubrik(_ måndag: Int, idag: Int) -> String {
+        let denna: Int = PassWeek.weekStart(day: idag)
+        if måndag == denna { return "Den här veckan" }
+        if måndag == denna - 7 { return "Förra veckan" }
+        return "Vecka \(PassPeriod.isoWeek(day: måndag))"
+    }
+
     /// "Idag", "Igår", veckodagen under en vecka, annars "12 nov".
     static func veckodag(_ dag: Int, idag: Int) -> String {
         let skillnad: Int = idag - dag
@@ -184,11 +195,8 @@ enum PassFlikText {
         }
     }
 
-    static func underrad(_ ö: PassPeriod.Overview) -> String {
-        var t: String = "\(ö.passes) pass"
-        if ö.period != .week { t += " · snitt per vecka " + PassFormat.short(ö.secondsPerWeek) }
-        return t
-    }
+    /// BESLUT B163. Bara antalet: inget snitt.
+    static func underrad(_ ö: PassPeriod.Overview) -> String { "\(ö.passes) pass" }
 }
 
 // MARK: - Fliken i vila
@@ -247,21 +255,27 @@ struct PassManuellKnapp: View {
     }
 }
 
-/// BESLUT B133. Veckokortet: tiden mot snittet och belastningen (eller sträckan) i två rutor, zonerna som en remsa.
-/// Hela kortet och pilen öppnar veckans sida.
-struct VeckaRutor: View {
-    let oversikt: PassWeek.Overview
-    let harMaxpuls: Bool
+/// BESLUT B163 · METOD M88. Veckan som den är, utan jämförelse: en remsa måndag till söndag med en ikon per pass, och
+/// tid och antal per typ. Ett tryck på en dag väljer den (passen visas under kortet); pilen öppnar Träningen.
+struct VeckaKort: View {
+    let dagar: [[Pass]]
+    let typer: [PassDays.KindTotal]
+    /// Veckans måndag och dagen i dag, dagar sedan 1970-01-01.
+    let måndag: Int
+    let idag: Int
+    let vald: Int?
+    let välj: (Int) -> Void
     let öppna: () -> Void
 
-    private func andel(_ nu: Double, _ snitt: Double) -> Double { snitt > 0 ? nu / snitt : 0 }
+    /// Så många ikoner en dag visar; fler blir "+n".
+    private static let ikonerPerDag = 3
 
     var body: some View {
-        let nu: PassWeek.Summary = oversikt.current
-        VStack(alignment: .leading, spacing: 12) {
+        let antal: Int = dagar.reduce(0) { (s: Int, d: [Pass]) -> Int in s + d.count }
+        VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
                 Text("Den här veckan").font(.headline).foregroundStyle(Tema.text)
-                Text("\(nu.passes) pass")
+                Text("\(antal) pass")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Tema.dim)
                     .padding(.vertical, 3)
@@ -276,58 +290,133 @@ struct VeckaRutor: View {
                         .overlay(Circle().stroke(Color.white.opacity(0.06), lineWidth: 1))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Öppna veckan")
+                .accessibilityLabel("Öppna träningen")
             }
-            HStack(spacing: 8) {
-                ruta("Tid mot ditt snitt", ring: andel(nu.seconds, oversikt.averageSeconds),
-                     värde: PassFlikText.timmar(nu.seconds), enhet: "h")
-                if harMaxpuls {
-                    ruta("Belastning", ring: andel(nu.load, oversikt.averageLoad),
-                         värde: String(Int(nu.load.rounded())), enhet: nil)
-                } else {
-                    ruta("Sträcka", ring: nil, värde: PassRuttFormat.km(nu.meters), enhet: nil)
+            remsa
+            if typer.isEmpty {
+                Text("Inga pass än den här veckan.")
+                    .font(.footnote)
+                    .foregroundStyle(Tema.dim)
+            } else {
+                VStack(spacing: 10) {
+                    ForEach(typer, id: \.name) { (t: PassDays.KindTotal) in typrad(t) }
                 }
-            }
-            if harMaxpuls {
-                ZonRemsa(zoner: nu.zones)
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Tema.card, in: RoundedRectangle(cornerRadius: 24))
-        .contentShape(RoundedRectangle(cornerRadius: 24))
-        .onTapGesture(perform: öppna)
     }
 
-    private func ruta(_ titel: String, ring: Double?, värde: String, enhet: String?) -> some View {
-        ZStack(alignment: .topLeading) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(titel)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Tema.text)
-                    .padding(.trailing, ring == nil ? 0 : 32)
-                Spacer(minLength: 8)
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text(värde)
-                        .font(.system(size: 26, weight: .light))
-                        .monospacedDigit()
-                        .foregroundStyle(Tema.text)
-                        .minimumScaleFactor(0.6)
-                        .lineLimit(1)
-                    if let e = enhet {
-                        Text(e).font(.system(size: 12)).foregroundStyle(Tema.dim)
+    private var remsa: some View {
+        HStack(alignment: .top, spacing: 4) {
+            ForEach(0..<7, id: \.self) { (i: Int) in
+                let dag: Int = måndag + i
+                let passen: [Pass] = i < dagar.count ? dagar[i] : []
+                let framtid: Bool = dag > idag
+                let på: Bool = vald == dag && !passen.isEmpty
+                Button { välj(dag) } label: {
+                    VStack(spacing: 6) {
+                        Text(PassFlikText.veckodagKort(dag))
+                            .font(.system(size: 11, weight: dag == idag ? .semibold : .regular))
+                            .foregroundStyle(dag == idag ? Tema.text : Tema.dim)
+                        VStack(spacing: 4) {
+                            if passen.isEmpty {
+                                Circle()
+                                    .fill(framtid ? Color.clear : Tema.faint)
+                                    .frame(width: 4, height: 4)
+                                    .frame(height: 26)
+                            } else {
+                                ForEach(Array(passen.prefix(Self.ikonerPerDag).enumerated()), id: \.offset) {
+                                    (e: (offset: Int, element: Pass)) in
+                                    Image(systemName: VeckaKort.symbol(e.element))
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(Tema.bg)
+                                        .frame(width: 26, height: 26)
+                                        .background(Circle().fill(Tema.text))
+                                }
+                                if passen.count > Self.ikonerPerDag {
+                                    Text("+\(passen.count - Self.ikonerPerDag)")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(Tema.dim)
+                                }
+                            }
+                        }
                     }
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, minHeight: 64, alignment: .top)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(på ? Tema.card2 : Color.clear))
+                    .contentShape(RoundedRectangle(cornerRadius: 14))
                 }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if let r = ring {
-                PassRing(andel: r)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .buttonStyle(.plain)
+                .disabled(passen.isEmpty)
+                .accessibilityLabel(PassFlikText.veckodag(dag, idag: idag) + ", \(passen.count) pass")
             }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
-        .background(Tema.card2, in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private func typrad(_ t: PassDays.KindTotal) -> some View {
+        var höger: String = "\(t.passes) pass · " + PassFormat.short(t.seconds)
+        if t.meters >= 100 { höger += " · " + PassRuttFormat.km(t.meters) }
+        return HStack(spacing: 10) {
+            Image(systemName: VeckaKort.symbol(t))
+                .font(.system(size: 13))
+                .foregroundStyle(Tema.text)
+                .frame(width: 30, height: 30)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Tema.card2))
+            Text(t.name)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Tema.text)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Text(höger)
+                .font(Font.system(size: 13).monospacedDigit())
+                .foregroundStyle(Tema.dim)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Ikonen för ett pass: steptestet har sin egen.
+    static func symbol(_ p: Pass) -> String { p.isStepTest ? "figure.stairs" : PassFormat.symbol(p) }
+
+    static func symbol(_ t: PassDays.KindTotal) -> String {
+        if t.isStepTest { return "figure.stairs" }
+        if t.isCustom { return "tag" }
+        return PassFormat.symbol(t.kind)
+    }
+
+    /// Dagen som väljs när ingen valts: i dag om den har pass, annars den senaste dagen i veckan med pass; `nil` utan pass.
+    static func förvald(_ dagar: [[Pass]], måndag: Int, idag: Int) -> Int? {
+        for i in stride(from: min(6, idag - måndag), through: 0, by: -1) where i < dagar.count && !dagar[i].isEmpty {
+            return måndag + i
+        }
+        return nil
+    }
+}
+
+/// BESLUT B163. Knappen under veckan: öppnar alla pass, vecka för vecka.
+struct AllaPassKnapp: View {
+    let antal: Int
+    let öppna: () -> Void
+
+    var body: some View {
+        Button(action: öppna) {
+            HStack {
+                Text("Alla pass").font(.system(size: 14, weight: .medium)).foregroundStyle(Tema.text)
+                Spacer(minLength: 8)
+                Text("\(antal)").font(Font.system(size: 13).monospacedDigit()).foregroundStyle(Tema.dim)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Tema.dim)
+            }
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(Capsule().fill(Tema.card))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -539,17 +628,7 @@ struct TraningSida: View {
     }
 }
 
-/// En vågrät linje, för snittet.
-private struct Snittlinje: Shape {
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: rect.minX, y: rect.midY))
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
-        return p
-    }
-}
-
-/// BESLUT B134. Staplarna för en period: delade i zoner (zon 1 underst), snittet streckat, den sista med en ring.
+/// BESLUT B134 · BESLUT B163. Staplarna för en period: delade i zoner (zon 1 underst), den sista med en ring. Inget snitt.
 struct TraningStaplar: View {
     let oversikt: PassPeriod.Overview
 
@@ -558,32 +637,18 @@ struct TraningStaplar: View {
     var body: some View {
         let staplar: [PassPeriod.Bucket] = oversikt.buckets
         let störst: Double = max(1, staplar.map { (b: PassPeriod.Bucket) -> Double in b.summary.seconds }.max() ?? 1)
-        let snittY: CGFloat = höjd - höjd * CGFloat(oversikt.averageSeconds / störst)
-        ZStack(alignment: .topLeading) {
-            HStack(alignment: .top, spacing: 10) {
-                ForEach(Array(staplar.enumerated()), id: \.offset) { (e: (offset: Int, element: PassPeriod.Bucket)) in
-                    let sista: Bool = e.offset == staplar.count - 1
-                    VStack(spacing: 6) {
-                        stapel(e.element, störst: störst, sista: sista)
-                            .frame(height: höjd, alignment: .bottom)
-                        Text(PassFlikText.stapel(e.element, period: oversikt.period))
-                            .font(.system(size: 11, weight: sista ? .semibold : .regular))
-                            .foregroundStyle(sista ? Tema.text : Tema.dim)
-                            .lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity)
+        HStack(alignment: .top, spacing: 10) {
+            ForEach(Array(staplar.enumerated()), id: \.offset) { (e: (offset: Int, element: PassPeriod.Bucket)) in
+                let sista: Bool = e.offset == staplar.count - 1
+                VStack(spacing: 6) {
+                    stapel(e.element, störst: störst, sista: sista)
+                        .frame(height: höjd, alignment: .bottom)
+                    Text(PassFlikText.stapel(e.element, period: oversikt.period))
+                        .font(.system(size: 11, weight: sista ? .semibold : .regular))
+                        .foregroundStyle(sista ? Tema.text : Tema.dim)
+                        .lineLimit(1)
                 }
-            }
-            if oversikt.averageSeconds > 0 {
-                Snittlinje()
-                    .stroke(Tema.text, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                    .frame(height: 1)
-                    .offset(y: snittY)
-                Text("snitt")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Tema.dim)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .offset(y: snittY - 14)
+                .frame(maxWidth: .infinity)
             }
         }
         .frame(maxWidth: .infinity)
@@ -616,5 +681,50 @@ struct TraningStaplar: View {
                 .stroke(Tema.text, lineWidth: sista ? 2 : 0)
                 .padding(-3)
         )
+    }
+}
+
+// MARK: - Alla pass
+
+/// BESLUT B163 · METOD M88. Alla sparade pass, vecka för vecka (senaste först): rubriken, antalet och tiden, och en rad
+/// per pass som öppnar passet. Bara det som är, ingen jämförelse.
+struct AllaPassSida: View {
+    let pass: [Pass]
+    let idag: Int
+    /// Maxpulsen för konditionstalet i ett steptest, och för zonremsan, som på fliken.
+    let maxpuls: Double?
+    let zonMaxpuls: Double?
+    let öppna: (Pass) -> Void
+
+    var body: some View {
+        let veckor: [PassDays.Week] = PassDays.weeks(pass, dayOf: { (p: Pass) -> Int in KonditionModell.dag(för: p) })
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 8) {
+                ForEach(veckor, id: \.weekStart) { (v: PassDays.Week) in
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(PassFlikText.veckorubrik(v.weekStart, idag: idag))
+                            .font(.headline)
+                            .foregroundStyle(Tema.text)
+                        Spacer(minLength: 8)
+                        Text("\(v.passes.count) pass · " + PassFormat.short(v.seconds))
+                            .font(Font.system(size: 13).monospacedDigit())
+                            .foregroundStyle(Tema.dim)
+                    }
+                    .padding(.top, 14)
+                    .padding(.horizontal, 4)
+                    ForEach(v.passes) { (p: Pass) in
+                        Button { öppna(p) } label: {
+                            PassRow(pass: p, maxpuls: maxpuls, zonMaxpuls: zonMaxpuls, idag: idag)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 16)
+        }
+        .background(Tema.bg)
+        .navigationTitle("Alla pass")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
