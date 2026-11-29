@@ -457,15 +457,15 @@ struct NightStack: View {
         let snark: MorningCard.Row? = nr(.snoring)
         return VStack(spacing: 0) {
             BandRad(namn: "Medelpuls", text: medel.map { (r: MorningCard.Row) -> String in Fmt.num(r.value) },
-                    värde: medel?.value, område: medel?.range, axel: medel?.track, bra: -1, skala: { (x: Double) -> String in Fmt.num(x) })
+                    värde: medel?.value, område: medel?.range, axel: medel?.track, bra: -1, skala: .heltal)
             länk(.move) {
                 BandRad(namn: "Rörelse", text: rörelse.map { (r: MorningCard.Row) -> String in Fmt.num(r.value) + " min" },
-                        värde: rörelse?.value, område: rörelse?.range, axel: rörelse?.track, bra: -1, skala: { (x: Double) -> String in Fmt.num(x) },
+                        värde: rörelse?.value, område: rörelse?.range, axel: rörelse?.track, bra: -1, skala: .heltal,
                         vidare: true)
             }
             länk(.ljud) {
                 BandRad(namn: "Snarkning", text: snark.map { (r: MorningCard.Row) -> String in Fmt.num(r.value, 1) },
-                        värde: snark?.value, område: snark?.range, axel: snark?.track, bra: -1, skala: { (x: Double) -> String in Fmt.num(x, 1) },
+                        värde: snark?.value, område: snark?.range, axel: snark?.track, bra: -1, skala: .endecimal,
                         vidare: true, sista: true)
             }
         }

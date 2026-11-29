@@ -410,7 +410,7 @@ struct BandRad: View {
     /// BESLUT B166 · METOD M19. Bara när raden saknar `axel`: så många bandbredder luft på var sida om bandet.
     var luft: Double = 1.6
     /// BESLUT B166. Talen för bandets kanter, i samma form som raden visar sitt värde. `nil`: inga tal.
-    var skala: ((Double) -> String)? = nil
+    var skala: Skala? = nil
     var vidare = false
     /// Sista raden i ett kort har ingen skiljelinje.
     var sista = false
@@ -456,9 +456,6 @@ struct BandRad: View {
 
     private var inom: Bool {
         guard let v = värde, let o = område else { return true }
-        // BESLUT B166. Visar talet samma sak som en kant ("45" mot kanten "45") räknas det som inom i färgen: en
-        // skillnad som avrundningen gömmer ska inte se ut som en avvikelse.
-        if let f = skala, f(v) == f(o.lowerBound) || f(v) == f(o.upperBound) { return true }
         return o.contains(v)
     }
 
@@ -499,10 +496,9 @@ struct BandRad: View {
                             .frame(width: max(2, x1 - x0), height: 10)
                             .offset(x: x0)
                     }
-                    if let o = område, let f = skala {
+                    if let o = område, let sk = skala {
                         // BESLUT B166. Skalan: bandets kanter som tal, under pricken så att den aldrig skyms.
-                        let a: String = f(o.lowerBound)
-                        let b: String = f(o.upperBound)
+                        let (a, b): (String, String) = sk.kanter(o)
                         let la: CGFloat = BandRad.etikettbredd(a)
                         let lb: CGFloat = BandRad.etikettbredd(b)
                         let (xa, xb) = BandRad.kantplatser(x0: CGFloat(plats(o.lowerBound)) * w,
@@ -553,6 +549,29 @@ struct BandRad: View {
     /// BESLUT B165. Talets storlek i punkter (förut 15): i storlek med Whoops tal, men lättare än kortens rubriktal
     /// (22 fet).
     static let talstorlek: CGFloat = 22
+}
+
+/// BESLUT B166 · METOD M19. Hur en rads tal skrivs, och dess upplösning: bandets kanter avrundas **inåt** till ett
+/// steg, så att ett tal som står utanför bandet aldrig visas lika med kanten ("45" utanför en kant på 45,4 står mot
+/// "46"). Är bandet smalare än ett steg skrivs kanterna som de är.
+struct Skala {
+    let steg: Double
+    let text: (Double) -> String
+
+    static let heltal = Skala(steg: 1) { (x: Double) -> String in Fmt.num(x) }
+    static let endecimal = Skala(steg: 0.1) { (x: Double) -> String in Fmt.num(x, 1) }
+    static let timmar = Skala(steg: 1.0 / 60) { (x: Double) -> String in Fmt.hm(hours: x) }
+    static let grader = Skala(steg: 0.1) { (x: Double) -> String in Fmt.num(x, 1) + "°" }
+    static let avvikelse = Skala(steg: 0.1) { (x: Double) -> String in Fmt.signedDegrees(x) }
+    static let procent = Skala(steg: 1) { (x: Double) -> String in "\(Int(x.rounded()))%" }
+
+    func kanter(_ o: ClosedRange<Double>) -> (String, String) {
+        // En liten marginal mot flyttalens brus (0,3 / 0,1 blir 2,999…).
+        let a: Double = (o.lowerBound / steg - 1e-9).rounded(.up) * steg
+        let b: Double = (o.upperBound / steg + 1e-9).rounded(.down) * steg
+        if a > b { return (text(o.lowerBound), text(o.upperBound)) }
+        return (text(a), text(b))
+    }
 }
 
 /// En kolumn av två: namn till vänster, tal till höger (skissens `kv`).

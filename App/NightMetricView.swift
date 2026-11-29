@@ -125,13 +125,13 @@ struct NightMetricStack: View {
                 hudrad(r)
             case .resp:
                 BandRad(namn: "Nattens andning", text: r.map { (x: MorningCard.Row) -> String in Fmt.num(x.value, 1) },
-                        värde: r?.value, område: r?.range, axel: r?.track, skala: { (x: Double) -> String in Fmt.num(x, 1) }, sista: true)
+                        värde: r?.value, område: r?.range, axel: r?.track, skala: .endecimal, sista: true)
             case .move:
                 BandRad(namn: "Minuter i rörelse", text: r.map { (x: MorningCard.Row) -> String in Fmt.num(x.value) + " min" },
-                        värde: r?.value, område: r?.range, axel: r?.track, bra: -1, skala: { (x: Double) -> String in Fmt.num(x) }, sista: true)
+                        värde: r?.value, område: r?.range, axel: r?.track, bra: -1, skala: .heltal, sista: true)
             case .ljud:
                 BandRad(namn: "Snarkning", text: r.map { (x: MorningCard.Row) -> String in Fmt.num(x.value, 1) + " min/h" },
-                        värde: r?.value, område: r?.range, axel: r?.track, bra: -1, skala: { (x: Double) -> String in Fmt.num(x, 1) }, sista: true)
+                        värde: r?.value, område: r?.range, axel: r?.track, bra: -1, skala: .endecimal, sista: true)
             }
         }
         .radkort()
@@ -145,11 +145,11 @@ struct NightMetricStack: View {
         let not: String? = halvor.text(dag: day, taggar: taggar)
         if let a, let b {
             BandRad(namn: "Nattens HRV", text: r.map { (x: MorningCard.Row) -> String in Fmt.num(x.value) + " ms" },
-                    värde: r?.value, område: r?.range, axel: r?.track, bra: 1, skala: { (x: Double) -> String in Fmt.num(x) })
+                    värde: r?.value, område: r?.range, axel: r?.track, bra: 1, skala: .heltal)
             BandRad(namn: "Första halvan", text: Fmt.num(a.value) + " ms",
-                    värde: a.value, område: a.range, axel: a.track, bra: 1, skala: { (x: Double) -> String in Fmt.num(x) })
+                    värde: a.value, område: a.range, axel: a.track, bra: 1, skala: .heltal)
             BandRad(namn: "Andra halvan", text: Fmt.num(b.value) + " ms",
-                    värde: b.value, område: b.range, axel: b.track, bra: 1, skala: { (x: Double) -> String in Fmt.num(x) },
+                    värde: b.value, område: b.range, axel: b.track, bra: 1, skala: .heltal,
                     sista: not == nil)
             if let not {
                 Text(not)
@@ -160,7 +160,7 @@ struct NightMetricStack: View {
             }
         } else {
             BandRad(namn: "Nattens HRV", text: r.map { (x: MorningCard.Row) -> String in Fmt.num(x.value) + " ms" },
-                    värde: r?.value, område: r?.range, axel: r?.track, bra: 1, skala: { (x: Double) -> String in Fmt.num(x) }, sista: true)
+                    värde: r?.value, område: r?.range, axel: r?.track, bra: 1, skala: .heltal, sista: true)
         }
     }
 
@@ -170,11 +170,11 @@ struct NightMetricStack: View {
                 (x.lowerBound - ref)...(x.upperBound - ref)
             }
             let t: ClosedRange<Double> = (r.track.lowerBound - ref)...(r.track.upperBound - ref)
-            BandRad(namn: "Nattens hudtemp", text: Fmt.signedDegrees(a), värde: a, område: o, axel: t, skala: { (x: Double) -> String in Fmt.signedDegrees(x) },
+            BandRad(namn: "Nattens hudtemp", text: Fmt.signedDegrees(a), värde: a, område: o, axel: t, skala: .avvikelse,
                     sista: true)
         } else if let r = r {
             BandRad(namn: "Nattens hudtemp", text: Fmt.num(r.value, 1) + "°", värde: r.value, område: r.range,
-                    axel: r.track, skala: { (x: Double) -> String in Fmt.num(x, 1) + "°" }, sista: true)
+                    axel: r.track, skala: .grader, sista: true)
         } else {
             BandRad(namn: "Nattens hudtemp", sista: true)
         }
