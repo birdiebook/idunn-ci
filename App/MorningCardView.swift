@@ -757,28 +757,30 @@ struct MorningCardStack: View {
         return VStack(spacing: 0) {
             trend(.hrv) {
                 BandRad(namn: namn("HRV", hrv), text: hrv.map { (r: MorningCard.Row) -> String in Fmt.num(r.value) + " ms" },
-                        värde: hrv?.value, område: hrv?.range, axel: hrv?.track, bra: 1, vidare: true)
+                        värde: hrv?.value, område: hrv?.range, axel: hrv?.track, bra: 1, skala: { (x: Double) -> String in Fmt.num(x) }, vidare: true)
             }
             trend(.resting) {
                 BandRad(namn: namn("Vilopuls", vilo), text: vilo.map { (r: MorningCard.Row) -> String in Fmt.num(r.value) },
-                        värde: vilo?.value, område: vilo?.range, axel: vilo?.track, bra: -1, vidare: true)
+                        värde: vilo?.value, område: vilo?.range, axel: vilo?.track, bra: -1, skala: { (x: Double) -> String in Fmt.num(x) }, vidare: true)
             }
             trend(.breathing) {
                 BandRad(namn: namn("Andning", andning),
                         text: andning.map { (r: MorningCard.Row) -> String in Fmt.num(r.value, 1) },
-                        värde: andning?.value, område: andning?.range, axel: andning?.track, vidare: true)
+                        värde: andning?.value, område: andning?.range, axel: andning?.track, skala: { (x: Double) -> String in Fmt.num(x, 1) }, vidare: true)
             }
             trend(.skin) {
                 hudrad(hud, sista: false, vidare: true)
             }
             trend(.sleep) {
                 BandRad(namn: namn("Sovtid", sov), text: sov.map { (r: MorningCard.Row) -> String in Fmt.hm(hours: r.value) },
-                        värde: sov?.value, område: sov?.range, axel: sov?.track, bra: 1, vidare: true, sista: slutrad == 1)
+                        värde: sov?.value, område: sov?.range, axel: sov?.track, bra: 1, skala: { (x: Double) -> String in Fmt.hm(hours: x) }, vidare: true,
+                        sista: slutrad == 1)
             }
             if let r = snarkar {
                 trend(.snoring) {
                     BandRad(namn: namn("Snarkning", r), text: Fmt.num(r.value, 1), värde: r.value, område: r.range,
-                            axel: r.track, bra: -1, vidare: true, sista: väckt.isEmpty)
+                            axel: r.track, bra: -1, skala: { (x: Double) -> String in Fmt.num(x, 1) }, vidare: true,
+                            sista: väckt.isEmpty)
                 }
             }
             if !väckt.isEmpty {
@@ -796,11 +798,13 @@ struct MorningCardStack: View {
             let o: ClosedRange<Double>? = r.range.map { (x: ClosedRange<Double>) -> ClosedRange<Double> in
                 (x.lowerBound - ref)...(x.upperBound - ref)
             }
-            BandRad(namn: namn("Hudtemp", r), text: Fmt.signedDegrees(a), värde: a, område: o, bra: 0, vidare: vidare,
-                    sista: sista)
+            // BESLUT B166. Axeln flyttas som området, så att avvikelsen står på samma spridning.
+            let t: ClosedRange<Double> = (r.track.lowerBound - ref)...(r.track.upperBound - ref)
+            BandRad(namn: namn("Hudtemp", r), text: Fmt.signedDegrees(a), värde: a, område: o, axel: t, bra: 0,
+                    skala: { (x: Double) -> String in Fmt.signedDegrees(x) }, vidare: vidare, sista: sista)
         } else if let r = r {
             BandRad(namn: namn("Hudtemp", r), text: Fmt.num(r.value, 1) + "°", värde: r.value, område: r.range,
-                    axel: r.track, vidare: vidare, sista: sista)
+                    axel: r.track, skala: { (x: Double) -> String in Fmt.num(x, 1) + "°" }, vidare: vidare, sista: sista)
         } else {
             BandRad(namn: "Hudtemp", vidare: vidare, sista: sista)
         }

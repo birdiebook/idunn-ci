@@ -397,6 +397,8 @@ struct HuvudRing: View {
 
 /// Ett mått som en prick på sitt eget band (METOD M19): namn, band med prick, värde. Utan värde står axeln tom och
 /// ett streck. Utan område (baslinjen byggs) hamnar pricken på axeln som Morgon räknat den.
+/// BESLUT B166. Axeln är måttets egen spridning (`axel`: lägsta till högsta natt de senaste 35 dagarna, med bandet och
+/// natten inräknade), så att avståndet från bandet syns i proportion; med `skala` står bandets kanter som tal under det.
 struct BandRad: View {
     let namn: String
     var text: String? = nil
@@ -405,23 +407,52 @@ struct BandRad: View {
     var axel: ClosedRange<Double>? = nil
     /// 1 när högre är bättre, −1 när lägre är bättre, 0 när ingen riktning är bättre.
     var bra: Int = 0
+    /// BESLUT B166 · METOD M19. Bara när raden saknar `axel`: så många bandbredder luft på var sida om bandet.
     var luft: Double = 1.6
+    /// BESLUT B166. Talen för bandets kanter, i samma form som raden visar sitt värde. `nil`: inga tal.
+    var skala: ((Double) -> String)? = nil
     var vidare = false
     /// Sista raden i ett kort har ingen skiljelinje.
     var sista = false
 
     private func plats(_ v: Double) -> Double {
+        // BESLUT B166. Spridningen först: förut drogs axeln alltid 1,6 bandbredder ut från bandet, så att en natt
+        // längre ut fastnade i kanten och bandet såg lika brett ut på varje rad.
+        if let t = axel, t.upperBound > t.lowerBound {
+            var lo: Double = t.lowerBound
+            var hi: Double = t.upperBound
+            if let o = område {
+                lo = min(lo, o.lowerBound)
+                hi = max(hi, o.upperBound)
+            }
+            return min(0.98, max(0.02, (v - lo) / (hi - lo)))
+        }
         if let o = område {
             let bredd: Double = o.upperBound - o.lowerBound > 0 ? o.upperBound - o.lowerBound : 1
             let a: Double = o.lowerBound - bredd * luft
             let b: Double = o.upperBound + bredd * luft
             return min(0.98, max(0.02, (v - a) / (b - a)))
         }
-        if let t = axel, t.upperBound > t.lowerBound {
-            return min(0.98, max(0.02, (v - t.lowerBound) / (t.upperBound - t.lowerBound)))
-        }
         return 0.5
     }
+
+    /// BESLUT B166. Kanternas tal, centrerade under bandets kanter och isärskjutna när bandet är smalare än talen.
+    /// Bredden skattas (talen är siffror i fast bredd), så att raden inte behöver mätas.
+    static func kantplatser(x0: CGFloat, x1: CGFloat, la: CGFloat, lb: CGFloat, w: CGFloat) -> (CGFloat, CGFloat) {
+        var a: CGFloat = x0 - la / 2
+        var b: CGFloat = x1 - lb / 2
+        let glapp: CGFloat = 4
+        let överlapp: CGFloat = a + la + glapp - b
+        if överlapp > 0 {
+            a -= överlapp / 2
+            b += överlapp / 2
+        }
+        if a < 0 { b += -a; a = 0 }
+        if b + lb > w { a -= b + lb - w; b = w - lb }
+        return (max(0, a), b)
+    }
+
+    static func etikettbredd(_ s: String) -> CGFloat { CGFloat(s.count) * 6.4 }
 
     private var inom: Bool {
         guard let v = värde, let o = område else { return true }
@@ -464,6 +495,21 @@ struct BandRad: View {
                             .fill(Tema.band)
                             .frame(width: max(2, x1 - x0), height: 10)
                             .offset(x: x0)
+                    }
+                    if let o = område, let f = skala {
+                        // BESLUT B166. Skalan: bandets kanter som tal, under pricken så att den aldrig skyms.
+                        let a: String = f(o.lowerBound)
+                        let b: String = f(o.upperBound)
+                        let la: CGFloat = BandRad.etikettbredd(a)
+                        let lb: CGFloat = BandRad.etikettbredd(b)
+                        let (xa, xb) = BandRad.kantplatser(x0: CGFloat(plats(o.lowerBound)) * w,
+                                                           x1: CGFloat(plats(o.upperBound)) * w, la: la, lb: lb, w: w)
+                        Text(a).font(Tema.mono(10, .medium)).foregroundStyle(Tema.dim).fixedSize()
+                            .frame(width: la, alignment: .center)
+                            .offset(x: xa, y: 16)
+                        Text(b).font(Tema.mono(10, .medium)).foregroundStyle(Tema.dim).fixedSize()
+                            .frame(width: lb, alignment: .center)
+                            .offset(x: xb, y: 16)
                     }
                     if let v = värde {
                         ZStack {
