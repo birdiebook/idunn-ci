@@ -409,8 +409,6 @@ struct BandRad: View {
     var vidare = false
     /// Sista raden i ett kort har ingen skiljelinje.
     var sista = false
-    /// BESLUT B69. Området bygger på få nätter: bandet ritas som ett utkast (ljusare, streckad kant), utan text.
-    var bygger = false
 
     private func plats(_ v: Double) -> Double {
         if let o = område {
@@ -460,14 +458,10 @@ struct BandRad: View {
                     if let o = område {
                         let x0: CGFloat = CGFloat(plats(o.lowerBound)) * w
                         let x1: CGFloat = CGFloat(plats(o.upperBound)) * w
+                        // BESLUT B165. Alltid samma grå fyllning, också när området bygger på få nätter (B69:s utkast
+                        // är borta): bandets bredd (k(n), METOD M7) bär osäkerheten.
                         RoundedRectangle(cornerRadius: 2)
-                            .fill(Tema.band.opacity(bygger ? 0.45 : 1))
-                            .overlay {
-                                if bygger {
-                                    RoundedRectangle(cornerRadius: 2)
-                                        .strokeBorder(Tema.dim, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
-                                }
-                            }
+                            .fill(Tema.band)
                             .frame(width: max(2, x1 - x0), height: 10)
                             .offset(x: x0)
                     }
@@ -482,8 +476,7 @@ struct BandRad: View {
                 .frame(height: 18)
             }
             .frame(height: 18)
-            Text(text ?? "–")
-                .font(Tema.mono(15))
+            talet
                 .foregroundStyle(text == nil ? Tema.faint : (inom ? Tema.text : pricken))
                 .lineLimit(1)
                 // "14,0 min/h" kapades i en ruta på 62 pt (provet 2026-11-07): talet tar den plats det behöver,
@@ -497,6 +490,20 @@ struct BandRad: View {
         }
         .contentShape(Rectangle())
     }
+
+    /// BESLUT B165. Talet stort, så att det syns direkt (som Whoops HRV och vilopuls), och enheten efter första
+    /// mellanslaget ("34 ms", "14,0 min/h") liten och dämpad.
+    private var talet: Text {
+        guard let t = text else { return Text("–").font(Tema.mono(BandRad.talstorlek)) }
+        let delar: [Substring] = t.split(separator: " ", maxSplits: 1)
+        let tal: Text = Text(String(delar[0])).font(Tema.mono(BandRad.talstorlek))
+        guard delar.count == 2 else { return tal }
+        return tal + Text(" " + String(delar[1])).font(Tema.mono(12, .medium)).foregroundStyle(Tema.dim)
+    }
+
+    /// BESLUT B165. Talets storlek i punkter (förut 15): i storlek med Whoops tal, men lättare än kortens rubriktal
+    /// (22 fet).
+    static let talstorlek: CGFloat = 22
 }
 
 /// En kolumn av två: namn till vänster, tal till höger (skissens `kv`).
