@@ -398,8 +398,9 @@ struct PaslagSkarm: View {
                 }
                 .kort()
                 nivåkort
-                Text("Kurvan visar pulsen, och på natten också HRV, mot din egen vanliga nivå vid samma rörelse eller "
-                     + "samma sömnstadium. Passen är märkta överst. Bastu och träning syns som hög stress, och det är "
+                Text("Kring 1 är din vanliga vakna vila, och sömnen ligger lågt. Kurvan visar pulsen, och på natten "
+                     + "också HRV, mot det vanliga vid samma rörelse eller samma sömnstadium, så att en promenad inte "
+                     + "syns som stress. Passen är märkta överst. Bastu och träning syns som hög stress, och det är "
                      + "avsett: kroppen belastas. Kurvan mäter kroppens svar, inte hur du känner dig.")
                     .font(.system(size: 12))
                     .foregroundStyle(Tema.dim)

@@ -62,6 +62,13 @@ public enum Paslag {
         public var sdFloorLnR: Double
         /// Nattens z = vikt · z_puls + (1 − vikt) · (−z_lnRMSSD).
         public var nightPulseWeight: Double
+        /// BESLUT B183. Vilan som nollpunkt: dagens värde = zeroDay + scale · z, nattens = zeroNight + scale · z, klippt
+        /// 0–cap. 0, 0, 1 ger B166:s skala.
+        public var zeroDay: Double
+        public var zeroNight: Double
+        public var scale: Double
+        /// BESLUT B183. Glidande median över så många minuter (centrerad); 0 slår av.
+        public var smoothing: Int
         /// Skalans tak.
         public var cap: Double
         /// Påslag från så här.
@@ -73,7 +80,8 @@ public enum Paslag {
                     historyMin: Int = 2000, sdFloorDay: Double = 1.0, beforeTau: Double = 3.0,
                     sdPerBin: Bool = true, recentDays: Int = 3, windowS: Int = 300, minDiffs: Int = 120,
                     maxAwake: Double = 0.5, nightMin: Int = 10, sdFloorPulse: Double = 1.0,
-                    sdFloorLnR: Double = 0.05, nightPulseWeight: Double = 0.5, cap: Double = 3.0,
+                    sdFloorLnR: Double = 0.05, nightPulseWeight: Double = 0.5, zeroDay: Double = 1.1,
+                    zeroNight: Double = 0.5, scale: Double = 0.5, smoothing: Int = 15, cap: Double = 3.0,
                     elevated: Double = 1.0, high: Double = 2.0) {
             self.days = days
             self.bins = bins
@@ -92,6 +100,10 @@ public enum Paslag {
             self.sdFloorPulse = sdFloorPulse
             self.sdFloorLnR = sdFloorLnR
             self.nightPulseWeight = nightPulseWeight
+            self.zeroDay = zeroDay
+            self.zeroNight = zeroNight
+            self.scale = scale
+            self.smoothing = smoothing
             self.cap = cap
             self.elevated = elevated
             self.high = high
@@ -330,7 +342,8 @@ public enum Paslag {
                 guard let b = base(w.stage, w.half) ?? base(nil, w.half) else { continue }
                 let zp = (pulse - b.pulseMedian) / b.pulseSD
                 let zl = -(lnR - b.lnRMedian) / b.lnRSD
-                values[w.start] = clip(rules.nightPulseWeight * zp + (1 - rules.nightPulseWeight) * zl, rules: rules)
+                values[w.start] = clip(rules.zeroNight + rules.scale * (rules.nightPulseWeight * zp + (1 - rules.nightPulseWeight) * zl),
+                                       rules: rules)
             }
             out[idx] = values
         }
@@ -552,11 +565,28 @@ public enum Paslag {
                 guard values[m.minute] == nil, let pulse = m.pulse, let mv = m.movement else { continue }
                 let f = fore[m.minute] ?? mv
                 let o = mv >= still ? (skift[model.bin(now: mv)] ?? 0.0) : 0.0
-                values[m.minute] = clip((pulse - model.expected(now: mv, before: f) - o) / model.spread(now: mv),
-                                        rules: rules)
+                values[m.minute] = clip(rules.zeroDay + rules.scale * (pulse - model.expected(now: mv, before: f) - o)
+                                            / model.spread(now: mv), rules: rules)
             }
         }
-        return Curve(values: values, night: night, inSession: inSession, dayOf: dayOf)
+        return Curve(values: smooth(values, window: rules.smoothing), night: night, inSession: inSession, dayOf: dayOf)
+    }
+
+    /// BESLUT B183. Glidande median över `window` minuter, centrerad, av minuterna som har ett värde; minuter utan värde
+    /// får inget. 0 eller 1: oförändrat. Som `utjamna` i `tools/paslag.py`.
+    public static func smooth(_ values: [Int: Double], window: Int) -> [Int: Double] {
+        guard window > 1, !values.isEmpty else { return values }
+        let h: Int = window / 2
+        var out: [Int: Double] = [:]
+        out.reserveCapacity(values.count)
+        for (m, _) in values {
+            var v: [Double] = []
+            for x in (m - h)...(m + h) {
+                if let y = values[x] { v.append(y) }
+            }
+            out[m] = median(v)
+        }
+        return out
     }
 
     // MARK: Dygnets tal och skalan

@@ -117,29 +117,44 @@ private func parityDay(_ plus: Int) -> (ParityCase, Paslag.Curve, Int, [Int: Dou
     return (c, k, day, today, day * 1440 - 60)
 }
 
+final class PaslagSmoothingTests: XCTestCase {
+    // BESLUT B183. Samma fall som Utjamningen i tools/tests/test_paslag.py.
+    func testGlidandeMedianCentrerad() {
+        var v: [Int: Double] = [:]
+        for m in 0..<40 { v[m] = m >= 20 ? 2.5 : 1.0 }
+        v[10] = 3.0
+        v[30] = nil
+        let u: [Int: Double] = Paslag.smooth(v, window: 15)
+        XCTAssertEqual(u[10], 1.0)
+        XCTAssertEqual(u[35], 2.5)
+        XCTAssertNil(u[30])
+        XCTAssertEqual(Paslag.smooth(v, window: 0), v)
+    }
+}
+
 final class PaslagParityTests: XCTestCase {
     func testDagTva() throws {
         let (c, k, day, today, dag0) = parityDay(2)
         XCTAssertEqual(today.count, 1440)
-        XCTAssertEqual(today.values.reduce(0, +), 703.2329668400133, accuracy: 1e-6)
-        XCTAssertEqual(try XCTUnwrap(today[dag0 + 542]), 1.4818642574044247, accuracy: 1e-9)
+        XCTAssertEqual(today.values.reduce(0, +), 1547.121380601304, accuracy: 1e-6)
+        XCTAssertEqual(try XCTUnwrap(today[dag0 + 542]), 1.1597592733073427, accuracy: 1e-9)
         XCTAssertEqual(try XCTUnwrap(today[dag0 + 725]), 3.0)
         XCTAssertEqual(Paslag.dayNumbers(nights: c.nights, curve: k, day: day, rules: parityRules),
-                       Paslag.DayNumbers(highOutsideSessions: 130, highInSessions: 0, sleepHigh: 0.0))
+                       Paslag.DayNumbers(highOutsideSessions: 128, highInSessions: 0, sleepHigh: 0.0))
     }
 
     func testDagTreMedForskjutningen() throws {
         let (c, k, day, today, dag0) = parityDay(3)
         XCTAssertEqual(today.count, 1380)
-        XCTAssertEqual(today.values.reduce(0, +), 1100.1502921471613, accuracy: 1e-6)
-        XCTAssertEqual(try XCTUnwrap(today[dag0 + 180]), 3.0)
-        XCTAssertEqual(try XCTUnwrap(today[dag0 + 542]), 0.0826695322870421, accuracy: 1e-9)
-        XCTAssertEqual(try XCTUnwrap(today[dag0 + 725]), 0.0)
-        XCTAssertEqual(try XCTUnwrap(today[dag0 + 1090]), 0.24693638667638623, accuracy: 1e-9)
+        XCTAssertEqual(today.values.reduce(0, +), 1895.2599987795186, accuracy: 1e-6)
+        XCTAssertEqual(try XCTUnwrap(today[dag0 + 180]), 2.715179414542019, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(today[dag0 + 542]), 1.1597592733073427, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(today[dag0 + 725]), 1.1029200946835052, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(today[dag0 + 1090]), 1.2234681933381932, accuracy: 1e-9)
         let t = Paslag.dayNumbers(nights: c.nights, curve: k, day: day, rules: parityRules)
-        XCTAssertEqual(t.highOutsideSessions, 54)
-        XCTAssertEqual(t.highInSessions, 2)
-        XCTAssertEqual(try XCTUnwrap(t.sleepHigh), 0.5476190476190477, accuracy: 1e-12)
+        XCTAssertEqual(t.highOutsideSessions, 42)
+        XCTAssertEqual(t.highInSessions, 0)
+        XCTAssertEqual(try XCTUnwrap(t.sleepHigh), 0.5714285714285714, accuracy: 1e-12)
     }
 }
 
@@ -229,7 +244,7 @@ final class PaslagUnitTests: XCTestCase {
             Paslag.Window(start: 99998, pulse: 60.5, lnR: 3.5, stage: Paslag.Stage.deep, awake: 0.0, half: 0),
         ])
         let v = try XCTUnwrap(Paslag.nightValues(nights + [test])[10])
-        XCTAssertEqual(try XCTUnwrap(v[99999]), 0.0)
+        XCTAssertEqual(try XCTUnwrap(v[99999]), Paslag.Rules().zeroNight)
         XCTAssertEqual(try XCTUnwrap(v[99998]), 3.0)
     }
 
