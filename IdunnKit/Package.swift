@@ -20,6 +20,7 @@ let package = Package(
         .library(name: "Band", targets: ["Band"]),
         .library(name: "Coach", targets: ["Coach"]),
         .library(name: "Journal", targets: ["Journal"]),
+        .library(name: "Paslag", targets: ["Paslag"]),
         .library(name: "DemoData", targets: ["DemoData"]),
     ],
     targets: [
@@ -92,5 +93,10 @@ let package = Package(
         // `dagbok.json`, och när appen frågar. Bara Foundation och inga andra mål; vyerna ligger i appen.
         .target(name: "Journal"),
         .testTarget(name: "JournalTests", dependencies: ["Journal"]),
+        // Påslaget (BESLUT B166–B172, METOD M89): dygnets kurva 0–3, natten mot de egna nätternas stadium och
+        // halva, dagen mot den puls rörelsen förklarar. Bara Foundation och inga andra mål; tar minuter, nätter och
+        // pass som värden. `tools/paslag.py` räknar samma sak i Python (paritetsprovet).
+        .target(name: "Paslag"),
+        .testTarget(name: "PaslagTests", dependencies: ["Paslag"]),
     ]
 )
