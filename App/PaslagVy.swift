@@ -84,8 +84,8 @@ extension PaslagDag {
     /// Kortets tre tal i ord, för skärmläsaren.
     var etikett: String {
         func ord(_ min: Int) -> String { "\(min / 60) timmar och \(min % 60) minuter" }
-        return "Påslag. Högt utanför pass " + ord(tal.highOutsideSessions) + ". I pass " + ord(tal.highInSessions)
-            + ". Sömn i högt " + sömnIHögt + "."
+        return "Stress. Hög stress utanför pass " + ord(tal.highOutsideSessions) + ". I pass " + ord(tal.highInSessions)
+            + ". Sömn i hög stress " + sömnIHögt + "."
     }
 }
 
@@ -124,13 +124,32 @@ struct PaslagKurva: View {
         .accessibilityHidden(true)
     }
 
-    /// METOD M89. Lugnt blågrått, påslag gult, högt rött.
+    /// BESLUT B181 · BESLUT B182. Graderade färger efter värdet, som Whoops kurva: blått vid 0, grönt mitt i, gult och
+    /// bärnsten överst vid 3, aldrig rött (användaren 2026-12-02: "gradvisa färger, men översta orange inte röd").
+    /// Färgerna lästa ur Whoops mätare i användaren skärmbild (B182): blått, turkos, grönt, olivgult och bärnsten.
+    static let stopp: [(Double, (Double, Double, Double))] = [
+        (0, (0x7B, 0xAA, 0xD6)), (0.9, (0x76, 0xCB, 0xC8)), (1.5, (0x6E, 0xEE, 0xA1)), (2.0, (0x74, 0xE4, 0x98)),
+        (2.4, (0xBF, 0xC8, 0x77)), (2.75, (0xF0, 0xAD, 0x45)), (3, (0xF2, 0xA9, 0x43)),
+    ]
+
+    /// Färgen för ett värde 0–3, inskjuten mellan stoppen.
     static func färg(_ v: Double) -> Color {
-        switch Paslag.level(v) {
-        case .calm: return Tema.pulse
-        case .elevated: return Tema.yellow
-        case .high: return Tema.red
+        let x: Double = min(3, max(0, v))
+        for i in 1..<stopp.count where x <= stopp[i].0 {
+            let (a, ca): (Double, (Double, Double, Double)) = stopp[i - 1]
+            let (b, cb): (Double, (Double, Double, Double)) = stopp[i]
+            let t: Double = b > a ? (x - a) / (b - a) : 0
+            return Color(red: (ca.0 + (cb.0 - ca.0) * t) / 255, green: (ca.1 + (cb.1 - ca.1) * t) / 255,
+                         blue: (ca.2 + (cb.2 - ca.2) * t) / 255)
         }
+        return färg(3)
+    }
+
+    /// Stoppen som en lodrät gradient från värdet 0 (nederst) till 3 (överst).
+    static var gradient: Gradient {
+        Gradient(stops: stopp.map { (s: (Double, (Double, Double, Double))) -> Gradient.Stop in
+            Gradient.Stop(color: Color(red: s.1.0 / 255, green: s.1.1 / 255, blue: s.1.2 / 255), location: CGFloat(s.0 / 3))
+        })
     }
 
     private func teckna(_ ctx: GraphicsContext, _ size: CGSize) {
@@ -181,33 +200,48 @@ struct PaslagKurva: View {
             ctx.fill(Path(rect), with: .color(Tema.text.opacity(0.07)))
         }
 
-        // Kurvan: varje bit färgas efter nivån, och glapp bryter linjen.
+        // Kurvan: en lodrät gradient efter värdet (B181), och glapp bryter linjen.
         let p: [PaslagDag.Punkt] = dag.punkter
+        let skugga: GraphicsContext.Shading = .linearGradient(Self.gradient, startPoint: CGPoint(x: 0, y: yv(0)),
+                                                               endPoint: CGPoint(x: 0, y: yv(3)))
         if p.count == 1 {
             let c: CGPoint = CGPoint(x: xv(Double(p[0].minut)), y: yv(p[0].värde))
             ctx.fill(Path(ellipseIn: CGRect(x: c.x - 1.5, y: c.y - 1.5, width: 3, height: 3)),
                      with: .color(Self.färg(p[0].värde)))
         }
         if p.count >= 2 {
-            for i in 1..<p.count {
-                let a: PaslagDag.Punkt = p[i - 1]
-                let b: PaslagDag.Punkt = p[i]
-                if b.minut - a.minut > 5 { continue }
-                let pa: CGPoint = CGPoint(x: xv(Double(a.minut)), y: yv(a.värde))
-                let pb2: CGPoint = CGPoint(x: xv(Double(b.minut)), y: yv(b.värde))
-                let c: Color = Self.färg((a.värde + b.värde) / 2)
-                var yta: Path = Path()
-                yta.move(to: CGPoint(x: pa.x, y: yv(0)))
-                yta.addLine(to: pa)
-                yta.addLine(to: pb2)
-                yta.addLine(to: CGPoint(x: pb2.x, y: yv(0)))
-                yta.closeSubpath()
-                ctx.fill(yta, with: .color(c.opacity(0.12)))
-                var linje: Path = Path()
-                linje.move(to: pa)
-                linje.addLine(to: pb2)
-                ctx.stroke(linje, with: .color(c), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+            var linje: Path = Path()
+            var ytor: [Path] = []
+            var yta: Path = Path()
+            var förra: CGPoint? = nil
+            for i in 0..<p.count {
+                let pt2: CGPoint = CGPoint(x: xv(Double(p[i].minut)), y: yv(p[i].värde))
+                let bryt: Bool = i == 0 || p[i].minut - p[i - 1].minut > 5
+                if bryt {
+                    if let f = förra {
+                        yta.addLine(to: CGPoint(x: f.x, y: yv(0)))
+                        yta.closeSubpath()
+                        ytor.append(yta)
+                    }
+                    linje.move(to: pt2)
+                    yta = Path()
+                    yta.move(to: CGPoint(x: pt2.x, y: yv(0)))
+                    yta.addLine(to: pt2)
+                } else {
+                    linje.addLine(to: pt2)
+                    yta.addLine(to: pt2)
+                }
+                förra = pt2
             }
+            if let f = förra {
+                yta.addLine(to: CGPoint(x: f.x, y: yv(0)))
+                yta.closeSubpath()
+                ytor.append(yta)
+            }
+            var dämpad: GraphicsContext = ctx
+            dämpad.opacity = 0.14
+            for y in ytor { dämpad.fill(y, with: skugga) }
+            ctx.stroke(linje, with: skugga, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
         }
 
         // Passen: ett streck över hela passet överst, med namnet ovanför; ryms det inte ritas passlistans symbol för typen
@@ -263,7 +297,11 @@ struct PaslagKurva: View {
         let första: Int = ((dag.start + förskjutning + 359) / 360) * 360 - förskjutning
         for m in stride(from: första, through: dag.slut, by: 360) {
             let x: CGFloat = xv(Double(m))
-            ctx.etikett(Fmt.clock(minutes: Double(m + förskjutning)), CGPoint(x: x, y: H - 7), storlek: 9, färg: Tema.faint)
+            // Klockslaget får inte klippas vid kanterna: nära kanten ankras det i kanten.
+            let halv: CGFloat = 14
+            let (punkt, ankare): (CGPoint, UnitPoint) = x + halv > W ? (CGPoint(x: W, y: H - 7), .trailing)
+                : (x - halv < 0 ? (CGPoint(x: 0, y: H - 7), .leading) : (CGPoint(x: x, y: H - 7), .center))
+            ctx.etikett(Fmt.clock(minutes: Double(m + förskjutning)), punkt, storlek: 9, färg: Tema.faint, ankare: ankare)
         }
     }
 }
@@ -277,14 +315,14 @@ struct PaslagKort: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Kortrubrik(text: "Påslag")
+                Kortrubrik(text: "Stress")
                 Text("›").foregroundStyle(Tema.faint)
             }
-            PaslagKurva(dag: dag, höjd: 96)
+            PaslagKurva(dag: dag, höjd: 160)
             HStack(alignment: .top, spacing: 8) {
-                PaslagTal(namn: "Högt utanför pass", värde: Fmt.hm(minutes: Double(dag.tal.highOutsideSessions)))
+                PaslagTal(namn: "Hög stress utanför pass", värde: Fmt.hm(minutes: Double(dag.tal.highOutsideSessions)))
                 PaslagTal(namn: "I pass", värde: Fmt.hm(minutes: Double(dag.tal.highInSessions)))
-                PaslagTal(namn: "Sömn i högt", värde: dag.sömnIHögt)
+                PaslagTal(namn: "Sömn i hög stress", värde: dag.sömnIHögt)
             }
         }
         .kort()
@@ -326,9 +364,9 @@ struct PaslagSkarm: View {
     private var nivåer: [(namn: String, gräns: String, färg: Color, minuter: Int)] {
         let m: [Int] = dag.minuterPerNivå.count == 3 ? dag.minuterPerNivå : [0, 0, 0]
         return [
-            (namn: "Lugnt", gräns: "under 1", färg: Tema.pulse, minuter: m[0]),
-            (namn: "Påslag", gräns: "1–2", färg: Tema.yellow, minuter: m[1]),
-            (namn: "Högt", gräns: "från 2", färg: Tema.red, minuter: m[2]),
+            (namn: "Lugnt", gräns: "under 1", färg: PaslagKurva.färg(0.5), minuter: m[0]),
+            (namn: "Förhöjd", gräns: "1–2", färg: PaslagKurva.färg(1.5), minuter: m[1]),
+            (namn: "Hög", gräns: "från 2", färg: PaslagKurva.färg(2.6), minuter: m[2]),
         ]
     }
 
@@ -338,7 +376,7 @@ struct PaslagSkarm: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Påslag")
+                    Text("Stress")
                         .font(.system(size: 28, weight: .bold))
                         .foregroundStyle(Tema.text)
                     Text(Fmt.weekday(dag.dag) + " " + Fmt.dayMonth(dag.dag))
@@ -346,19 +384,23 @@ struct PaslagSkarm: View {
                         .foregroundStyle(Tema.dim)
                 }
                 .padding(.horizontal, 2)
-                PaslagKurva(dag: dag, höjd: 200)
+                if let nu = dag.punkter.last {
+                    PaslagMatare(värde: nu.värde, klockslag: Fmt.clock(minutes: Double(nu.minut + dag.zon / 60)))
+                        .kort()
+                }
+                PaslagKurva(dag: dag, höjd: 240)
                     .kort()
                 HStack(alignment: .top, spacing: 8) {
-                    PaslagTal(namn: "Högt utanför pass", värde: Fmt.hm(minutes: Double(dag.tal.highOutsideSessions)),
+                    PaslagTal(namn: "Hög stress utanför pass", värde: Fmt.hm(minutes: Double(dag.tal.highOutsideSessions)),
                               storlek: 22)
                     PaslagTal(namn: "I pass", värde: Fmt.hm(minutes: Double(dag.tal.highInSessions)), storlek: 22)
-                    PaslagTal(namn: "Sömn i högt", värde: dag.sömnIHögt, storlek: 22)
+                    PaslagTal(namn: "Sömn i hög stress", värde: dag.sömnIHögt, storlek: 22)
                 }
                 .kort()
                 nivåkort
                 Text("Kurvan visar pulsen, och på natten också HRV, mot din egen vanliga nivå vid samma rörelse eller "
-                     + "samma sömnstadium. Passen är märkta överst. Bastu och träning syns som högt påslag, och det är "
-                     + "avsett: kroppen belastas.")
+                     + "samma sömnstadium. Passen är märkta överst. Bastu och träning syns som hög stress, och det är "
+                     + "avsett: kroppen belastas. Kurvan mäter kroppens svar, inte hur du känner dig.")
                     .font(.system(size: 12))
                     .foregroundStyle(Tema.dim)
                     .fixedSize(horizontal: false, vertical: true)
@@ -411,12 +453,88 @@ struct PaslagSkarm: View {
             StapelDiagram(delar: delar, färger: [Tema.pulse, Tema.pulse.opacity(0.45)], etiketter: etiketter,
                           ymax: max(30, störst * 1.1), höjd: 130)
             HStack(spacing: 12) {
-                Tecken(färg: Tema.pulse, text: "högt utanför pass")
-                Tecken(färg: Tema.pulse.opacity(0.45), text: "högt i pass")
+                Tecken(färg: Tema.pulse, text: "hög stress utanför pass")
+                Tecken(färg: Tema.pulse.opacity(0.45), text: "hög stress i pass")
             }
             .font(.system(size: 10))
             .foregroundStyle(Tema.dim)
         }
         .kort()
+    }
+}
+
+// MARK: Mätaren
+
+/// BESLUT B182. Läget just nu som en mätare, som Whoops: en båge 0–3 i kurvans färger med en markör vid det senaste
+/// värdet, talet stort i mitten, nivån i sin färg och klockslaget under. Vyn tar värdet som värde (provet ritar den).
+struct PaslagMatare: View {
+    let värde: Double
+    let klockslag: String
+    var storlek: CGFloat = 220
+
+    /// Bågen börjar nere till vänster (150° från klockan tre, medsols) och går 240° till nere till höger.
+    private static let start: Double = 150
+    private static let svep: Double = 240
+
+    private var nivå: String {
+        switch Paslag.level(värde) {
+        case .calm: return "Lugnt"
+        case .elevated: return "Förhöjd"
+        case .high: return "Hög"
+        }
+    }
+
+    var body: some View {
+        let v: Double = min(3, max(0, värde))
+        let linje: CGFloat = 12
+        let r: CGFloat = (storlek - linje) / 2
+        let vinkel: Double = (Self.start + Self.svep * v / 3) * .pi / 180
+        return VStack(spacing: 6) {
+            ZStack {
+                Circle()
+                    .trim(from: 0, to: CGFloat(Self.svep / 360))
+                    .stroke(Tema.track, style: StrokeStyle(lineWidth: linje, lineCap: .round))
+                    .rotationEffect(.degrees(Self.start))
+                Circle()
+                    .trim(from: 0, to: CGFloat(Self.svep / 360))
+                    .stroke(AngularGradient(gradient: PaslagKurva.gradient, center: .center, startAngle: .degrees(0),
+                                            endAngle: .degrees(Self.svep)),
+                            style: StrokeStyle(lineWidth: linje, lineCap: .round))
+                    .rotationEffect(.degrees(Self.start))
+                    .opacity(0.9)
+                Circle()
+                    .fill(Tema.text)
+                    .frame(width: linje + 6, height: linje + 6)
+                    .overlay(Circle().stroke(Tema.card, lineWidth: 3))
+                    .offset(x: r * CGFloat(cos(vinkel)), y: r * CGFloat(sin(vinkel)))
+                VStack(spacing: 2) {
+                    Text(Fmt.num(v, 1))
+                        .font(Tema.mono(54, .bold))
+                        .foregroundStyle(Tema.text)
+                    Text(nivå.uppercased())
+                        .font(.system(size: 14, weight: .bold))
+                        .tracking(1.6)
+                        .foregroundStyle(PaslagKurva.färg(v))
+                    Text(klockslag)
+                        .font(Tema.mono(12, .regular))
+                        .foregroundStyle(Tema.dim)
+                }
+            }
+            .frame(width: storlek, height: storlek)
+            HStack {
+                Text("0,0")
+                Spacer()
+                Text("3,0")
+            }
+            .font(Tema.mono(11, .regular))
+            .foregroundStyle(Tema.faint)
+            .frame(width: storlek * 0.78)
+            .padding(.top, -storlek * 0.16)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.bottom, -storlek * 0.08)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Stress just nu")
+        .accessibilityValue(Fmt.num(v, 1) + ", " + nivå.lowercased() + ", " + klockslag)
     }
 }

@@ -141,9 +141,14 @@ struct ContentView: View {
         .onChange(of: scenePhase) { _, fas in
             // PLAN.md A3. Förgrund och bakgrund i dygnets sidofil.
             if fas == .active { recorder.logEvent(.foreground) }
-            if fas == .background { recorder.logEvent(.background) }
+            if fas == .background {
+                recorder.logEvent(.background)
+                // BESLUT B174. Påslagets räkning avbryts (det som räknats ligger i cachen) och tas upp igen när appen är aktiv.
+                PaslagModell.shared.avbryt()
+            }
             if fas == .active {
                 recorder.refresh()
+                PaslagModell.shared.räkna(summaries: recorder.summaries, passen: PassController.shared.saved)
                 // BESLUT B47. Ljudet startar när appen öppnas kl 20–04 och slutar när den öppnas efter 05.
                 SoundListener.shared.appBecameActive()
             }

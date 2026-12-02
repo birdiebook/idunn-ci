@@ -926,7 +926,7 @@ struct MorningCardStack: View {
         let återhämtning: [Double?] = h.last("recovery", days: 7, ending: card.day)
         let heltal = { (v: Double) -> String in "\(Int(v.rounded()))" }
         let axel = Linjepar.Axel(lo: 0, hi: 100, linjer: [0, 33, 66, 100],
-                                 vänster: { (v: Double) -> (String, Color) in (heltal(v), Tema.accent) },
+                                 vänster: { (v: Double) -> (String, Color) in (heltal(v), Tema.sömn) },
                                  höger: { (v: Double) -> (String, Color) in (heltal(v) + "%", Tema.recovery(v)) })
         // BESLUT B82. Ett tryck öppnar Återhämtnings trend för veckan som slutar kortets morgon.
         return NavigationLink {
@@ -934,7 +934,7 @@ struct MorningCardStack: View {
         } label: {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    (Text("Sömn").foregroundStyle(Tema.accent) + Text(" & återhämtning").foregroundStyle(Tema.dim))
+                    (Text("Sömn").foregroundStyle(Tema.sömn) + Text(" & återhämtning").foregroundStyle(Tema.dim))
                         .textCase(.uppercase)
                         .font(.system(size: 10, weight: .bold))
                         .tracking(1.4)
@@ -943,8 +943,8 @@ struct MorningCardStack: View {
                         .font(Tema.mono(11))
                         .foregroundStyle(Tema.dim)
                 }
-                Linjepar(a: Linjepar.Serie(värden: sömn, linje: Tema.accent.opacity(0.5),
-                                           färg: { (_: Double) -> Color in Tema.accent }, format: heltal),
+                Linjepar(a: Linjepar.Serie(värden: sömn, linje: Tema.sömn.opacity(0.5),
+                                           färg: { (_: Double) -> Color in Tema.sömn }, format: heltal),
                          b: Linjepar.Serie(värden: återhämtning, linje: Tema.dim.opacity(0.5),
                                            färg: { (v: Double) -> Color in Tema.recovery(v) },
                                            format: { (v: Double) -> String in heltal(v) + "%" }),

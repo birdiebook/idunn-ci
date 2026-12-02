@@ -842,7 +842,9 @@ final class IdunnProv: XCTestCase {
                        // BESLUT B47. Ljudet under natten, påhittat: sex och en halv timme, ett glapp.
                        sound: SoundListener.Status(listening: true, since: nu.addingTimeInterval(-23_400),
                                                    seconds: 23_400, gaps: 1, clips: 37, bytes: 1_900_000),
-                       facit: facit, now: nu)
+                       facit: facit, now: nu,
+                       // BESLUT B176. Påslagets läge, påhittat: klart med 14 dygn.
+                       paslag: .klar(dygn: 14, när: nu, sekunder: 130))
         }, namn: "skarm-data", höjd: 2_700)
     }
 

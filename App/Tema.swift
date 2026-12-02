@@ -18,6 +18,8 @@ enum Tema {
     static let dim = Color(rgb: 0x9AA5AB)
     static let faint = Color(rgb: 0x5F6A70)
     static let accent = Color(rgb: 0x5FD3FF)
+    /// BESLUT B180. Sömnens blå i veckans diagram på Morgon: lite mörkare än accenten (användaren 2026-12-02).
+    static let sömn = Color(rgb: 0x3FA3E8)
     /// BESLUT B95. Nattens pulskurva: blågrå, lugnare än accenten.
     static let pulse = Color(rgb: 0x8FB6CC)
     /// BESLUT B99. Pulsen i talet vid en markerad minut: samma ton, ljusare, så att talet syns över kurvan.
