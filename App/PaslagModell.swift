@@ -5,25 +5,10 @@ import Pass
 import Paslag
 import WhoopFrames
 
-/// Påslagets läge, för raden på Data: vad räkningen gör just nu och hur den gick sist. Inga mätvärden, bara antal.
-enum PaslagLäge: Equatable {
-    /// Inga nätter ur bandet än: räkningen startar inte förrän de finns.
-    case väntar
-    /// Räkningen går: steget ("dygn" eller "nätter"), hur många som är klara och hur många det är.
-    case räknar(steg: String, klart: Int, av: Int)
-    /// Räkningen gav sidor: antal dygn med en sida, när den blev klar och hur många sekunder den tog.
-    case klar(dygn: Int, när: Date, sekunder: Int)
-    /// Räkningen gav inga sidor, med orsaken i klartext.
-    case tomt(orsak: String)
-    /// Appen gick i bakgrunden mitt i räkningen; det som hunnits ligger i cachen och räkningen tar upp tråden igen.
-    case avbruten
-}
-
 /// BESLUT B174 · METOD M89
 /// Påslagets väg från bandets historik och de sparade passen till kortet på Morgon (B173). Räkningen är IdunnKits
 /// (`Paslag`, B172); här läses underlaget (minuterna ur dygnens filer, nätternas fönster ur `K18Nights.result`),
-/// sparas i en liten cache och görs till `PaslagSida` per morgon. Allt körs utanför huvudtråden, en körning i taget,
-/// i en `Task` som kan avbrytas (appen i bakgrunden) och som alltid nollställer `pågår` på vägen ut.
+/// sparas i en liten cache och görs till `PaslagSida` per morgon. Allt körs utanför huvudtråden, en körning i taget.
 /// Cachen ligger i appens Application Support under `paslag/` och lämnar aldrig telefonen: den följer inte med
 /// Exportera, inte till coachen och inte i utvecklingskopian, och det finns ingen nätverkskod här (dataregeln).
 @MainActor
@@ -32,94 +17,38 @@ final class PaslagModell: ObservableObject {
 
     /// Påslagets sidor per morgon (uppvakningsdag). Morgon ritar kortet bara när dagen finns här (B65).
     @Published private(set) var sidor: [WakeDay: PaslagSida] = [:]
-    /// Läget, synligt på Data.
-    @Published private(set) var läge: PaslagLäge = .väntar
 
     /// En körning pågår; en ny begäran medan den går väntar (den senaste gäller) och körs en gång efteråt.
     private var pågår: Bool = false
     private var väntar: (summaries: [NightSummary], passen: [Pass])?
-    private var körning: Task<Void, Never>?
-    /// Varje körning har ett nummer, så att ett framsteg som hinner ikapp efter att körningen slutat inte ritas över läget.
-    private var körId: Int = 0
 
     private init() {}
 
     /// Räknar om påslaget ur nätterna och de sparade passen. Anropas när nätterna ändras, när en hämtning från bandet
-    /// är klar, när appen blir aktiv och vid start; ny historik ger alltså en ny kurva (som passen, B121).
+    /// är klar och vid start; ny historik ger alltså en ny kurva (som passen, B121).
     func räkna(summaries: [NightSummary], passen: [Pass], now: Date = Date()) {
-        // Utan en natt ur bandet finns inget att räkna på (och läsningen av 43 dygn vore bortkastad): vänta på nätterna.
-        let harBandnatt: Bool = summaries.contains { (s: NightSummary) -> Bool in s.origin == .k18 }
-        if !harBandnatt {
-            if !pågår { läge = .väntar }
-            return
-        }
-        if pågår {
-            väntar = (summaries: summaries, passen: passen)
-            return
-        }
         // BESLUT B152 · B174. Inte medan ett pass går: läsningen är tung, och passet behöver telefonen. Ett pass som
         // slutar ändrar de sparade passen, och då räknas påslaget om (ContentView).
-        if PassController.shared.state.phase == .running { return }
+        if pågår || PassController.shared.state.phase == .running {
+            väntar = pågår ? (summaries: summaries, passen: passen) : väntar
+            return
+        }
         pågår = true
-        körId += 1
-        let id: Int = körId
-        let start: Date = Date()
-        läge = .räknar(steg: "dygn", klart: 0, av: 0)
-        körning = Task.detached(priority: .utility) { [weak self] () -> Void in
-            let utfall: PaslagUtfall = PaslagRakning.sidor(
-                summaries: summaries, passen: passen, now: now,
-                framsteg: { (steg: String, klart: Int, av: Int) -> Void in
-                    Task { @MainActor () -> Void in self?.framsteg(id: id, steg: steg, klart: klart, av: av) }
-                })
-            let sekunder: Int = Int(Date().timeIntervalSince(start).rounded())
-            await self?.klar(utfall, id: id, sekunder: sekunder)
+        Task.detached(priority: .utility) { [weak self] () -> Void in
+            let ny: [WakeDay: PaslagSida] = PaslagRakning.sidor(summaries: summaries, passen: passen, now: now)
+            await self?.klar(ny)
         }
     }
 
-    /// Appen går i bakgrunden: körningen avbryts vid nästa kontroll (det som räknats ligger i cachen) och `pågår`
-    /// nollställs av `klar`. ContentView räknar om när appen blir aktiv.
-    func avbryt() {
-        körning?.cancel()
-    }
-
-    private func framsteg(id: Int, steg: String, klart: Int, av: Int) {
-        guard pågår, id == körId else { return }
-        läge = .räknar(steg: steg, klart: klart, av: av)
-    }
-
-    private func klar(_ u: PaslagUtfall, id: Int, sekunder: Int) {
+    private func klar(_ ny: [WakeDay: PaslagSida]) {
+        // En körning som inte gav något (filerna gick inte att läsa) tar inte bort det som redan visas.
+        if !ny.isEmpty && ny != sidor { sidor = ny }
         pågår = false
-        körning = nil
-        if u.avbruten {
-            läge = .avbruten
-        } else if u.sidor.isEmpty {
-            // En körning som inte gav något tar inte bort det som redan visas.
-            läge = .tomt(orsak: u.orsak ?? "okänd orsak")
-        } else {
-            if u.sidor != sidor { sidor = u.sidor }
-            läge = .klar(dygn: u.sidor.count, när: Date(), sekunder: sekunder)
-        }
         if let nästa = väntar {
             väntar = nil
             räkna(summaries: nästa.summaries, passen: nästa.passen)
         }
     }
-}
-
-/// Vad en körning gav: sidorna, antalen den räknade och, när sidorna blev tomma, orsaken i klartext. Bara antal.
-struct PaslagUtfall {
-    var sidor: [WakeDay: PaslagSida] = [:]
-    /// Dygn bland de 43 med minuter (ur cachen eller läsningen).
-    var dygnMedMinuter: Int = 0
-    var dygnTotalt: Int = 0
-    /// Nätter ur bandet (en per uppvakningsdag, som Morgon väljer dem) inom de 43 dygnen, och hur många som fick fönster.
-    var nätterBand: Int = 0
-    var nätterMedFönster: Int = 0
-    /// Nätter ur bandet i alla sammanfattningarna, också äldre än 43 dygn.
-    var bandnätterAlla: Int = 0
-    /// Körningen avbröts (appen i bakgrunden); sidorna är då inte kompletta och används inte.
-    var avbruten: Bool = false
-    var orsak: String?
 }
 
 // MARK: Cachefilerna
@@ -306,25 +235,21 @@ enum PaslagRakning {
         return s.build + "|" + String(a) + "|" + String(b)
     }
 
-    /// Så många sammanhängande dygn läses i ett svep (varje dygnsfil läses då högst en gång per svep och inte en gång
-    /// per granne; läsaren tar dessutom med ett dygn på var sida). Tre dygn är ungefär 16 MB sekunder i minnet.
-    static let dygnPerSvep: Int = 3
-
-    /// Dygnets cache om den räknades minst ett dygn efter dygnets slut (då är dygnet färdigt), annars `nil`.
-    private static func färdigCache(dag: Int, slut: Int, mapp: URL?) -> PaslagDygnCache? {
-        guard let g = gammalCache(dag: dag, mapp: mapp) else { return nil }
-        return g.byggd >= slut + 86400 ? g : nil
-    }
-
-    /// Dygnets cache hur gammal den än är (används när en ny läsning inte gav några sekunder).
-    private static func gammalCache(dag: Int, mapp: URL?) -> PaslagDygnCache? {
-        guard let m = mapp else { return nil }
-        return PaslagFiler.läs(PaslagDygnCache.self, från: PaslagFiler.url(m, "dygn-", dag))
-    }
-
-    /// Minuterna och knutens pass ur ett dygns sekunder. Ett färdigt dygn sparas i cachen.
-    private static func byggDygn(sekunder sek: [PassSuggestions.Second], dag: Int, färdigt: Bool, nu: Int, mapp: URL?,
-                                 tidszon: TimeZone) -> PaslagDygnCache {
+    /// Minuterna och knutens pass för ett lokalt dygn `[start, slut)` (Unix-sekunder). Ett färdigt dygn läses ur
+    /// cachen när den räknades minst ett dygn efter dygnets slut, annars räknas det om och sparas; ett dygn utan
+    /// sekunder ger den gamla cachen, eller `nil`. I dag (`färdigt` falskt) cachas aldrig.
+    private static func läsDygn(dag: Int, start: Int, slut: Int, färdigt: Bool, nu: Int, mapp: URL?,
+                             tidszon: TimeZone,
+                             läsSekunder: (Date, Date) -> [PassSuggestions.Second]) -> PaslagDygnCache? {
+        var gammal: PaslagDygnCache?
+        if färdigt, let m = mapp {
+            gammal = PaslagFiler.läs(PaslagDygnCache.self, från: PaslagFiler.url(m, "dygn-", dag))
+            if let g = gammal, g.byggd >= slut + 86400 { return g }
+        }
+        guard slut > start else { return gammal }
+        let sek: [PassSuggestions.Second] = läsSekunder(Date(timeIntervalSince1970: TimeInterval(start)),
+                                                        Date(timeIntervalSince1970: TimeInterval(slut)))
+        if sek.isEmpty { return gammal }
         let minuter: [PassDetection.Minute] = PassSuggestions.minutes(sek)
         let knut: [PassDetection.Candidate] = PassDetection.knotCandidates(minuter, steps: PassSuggestions.steps(sek),
                                                                             timeZone: tidszon)
@@ -339,16 +264,6 @@ enum PaslagRakning {
         }
         if färdigt, let m = mapp { PaslagFiler.skriv(c, till: PaslagFiler.url(m, "dygn-", dag)) }
         return c
-    }
-
-    /// Anmäler framsteget högst ungefär två gånger i sekunden (och alltid första och sista).
-    private static func anmäl(_ framsteg: (String, Int, Int) -> Void, senast: inout Date, steg: String, klart: Int,
-                              av: Int) {
-        let nu: Date = Date()
-        if klart == 0 || klart >= av || nu.timeIntervalSince(senast) >= 0.4 {
-            senast = nu
-            framsteg(steg, klart, av)
-        }
     }
 
     /// Nattens fönster ur cachen om sammanfattningen är densamma, annars räknade och sparade.
@@ -368,108 +283,36 @@ enum PaslagRakning {
 
     // MARK: Kärnan
 
-    /// En natt ur bandet med sin uppvakningsdag (dagnummer).
-    private struct BandNatt {
-        var dag: Int
-        var natt: NightSummary
-    }
-
-    /// Orsaken i klartext när sidorna blev tomma, i den ordning som är mest upplysande.
-    private static func tomOrsak(_ u: PaslagUtfall, nyasteNattDag: Int?, idag: Int) -> String {
-        if u.bandnätterAlla == 0 { return "ingen natt ur bandet" }
-        if u.dygnMedMinuter == 0 { return "inga dygnsfiler" }
-        if u.nätterMedFönster == 0 { return "nätterna saknar sömnperiod eller slag" }
-        guard let d = nyasteNattDag, d >= idag - sidoDygn else { return "ingen natt de senaste 14 dygnen" }
-        return "för få dagar för baslinjen (behöver cirka två vakna dygn och en natt före)"
-    }
-
     /// Påslagets sidor ur nätterna och de sparade passen (BESLUT B174). Parametrarna:
-    /// - `summaries`: nätterna; en per uppvakningsdag inom de 42 dygnen före i dag och i dag räknas, de nyaste först
-    ///   (samma val som Morgon: `NightSummary.preferred`, bara de ur bandet).
+    /// - `summaries`: nätterna; en per uppvakningsdag inom de 42 dygnen före i dag och i dag räknas.
     /// - `passen`: de sparade passen (ett pass utan stopp gäller till `now`, högst 12 timmar).
     /// - `now`: klockan. `utcOffset`: sekunder öster om Greenwich vid en Unix-sekund (telefonens zon).
     /// - `mapp`: cachens mapp, eller `nil` för ingen cache (provet).
-    /// - `läsSekunder`: bandets sekunder för `[från, till)`, anropad en gång per svep om högst tre dygn.
-    /// - `läsNatt`: en natts fönster ur dess sammanfattning.
+    /// - `läsSekunder`: bandets sekunder för `[från, till)`; provet matar påhittade sekunder.
+    /// - `läsNatt`: en natts fönster ur dess sammanfattning; provet matar påhittade nätter.
     /// - `tidszon`: zonen knuten K3 räknar kalenderdygn i.
-    /// - `framsteg`: steg, klara och antal, högst ett par gånger i sekunden.
-    /// Dygn och nätter räknas från den nyaste bakåt och cachen skrivs per dygn och natt, så en körning som avbryts
-    /// (`Task.isCancelled`) lämnar det nyaste klart och nästa körning fortsätter där den slutade.
     static func sidor(summaries: [NightSummary], passen: [Pass], now: Date = Date(),
                       utcOffset: (Int) -> Int = PaslagRakning.lokalZon,
                       mapp: URL? = PaslagFiler.standardMapp,
                       läsSekunder: (Date, Date) -> [PassSuggestions.Second] = PaslagRakning.läsSekunder,
                       läsNatt: (NightSummary, Date) -> PaslagNattCache? = PaslagRakning.läsNatt,
-                      tidszon: TimeZone = TimeZone.current,
-                      framsteg: (String, Int, Int) -> Void = { (_: String, _: Int, _: Int) -> Void in }) -> PaslagUtfall {
-        var u: PaslagUtfall = PaslagUtfall()
-        var senastAnmäld: Date = Date.distantPast
+                      tidszon: TimeZone = TimeZone.current) -> [WakeDay: PaslagSida] {
         let nu: Int = Int(now.timeIntervalSince1970)
         let idag: Int = lokalDag(nu, utcOffset)
         let första: Int = idag - historikDygn
 
-        // 1. Minuterna och knutens pass, dygn för dygn från det nyaste. Färdiga dygn ur cachen först, sedan det som
-        // saknas i svep om några sammanhängande dygn (en läsning per svep).
-        let dagar: [Int] = Array(första...idag).reversed()
-        u.dygnTotalt = dagar.count
-        var dygn: [Int: PaslagDygnCache] = [:]
-        var behövs: [Int] = []
-        for d in dagar {
-            let färdigt: Bool = d < idag
-            let slut: Int = färdigt ? lokalStart(d + 1, utcOffset) : nu
-            if färdigt, let g = färdigCache(dag: d, slut: slut, mapp: mapp) {
-                dygn[d] = g
-            } else {
-                behövs.append(d)
-            }
-        }
-        var klart: Int = dygn.count
-        anmäl(framsteg, senast: &senastAnmäld, steg: "dygn", klart: klart, av: dagar.count)
-        var i: Int = 0
-        while i < behövs.count {
-            if Task.isCancelled {
-                u.avbruten = true
-                return u
-            }
-            var svep: [Int] = [behövs[i]]
-            i += 1
-            while i < behövs.count && svep.count < dygnPerSvep && behövs[i] == svep[svep.count - 1] - 1 {
-                svep.append(behövs[i])
-                i += 1
-            }
-            let nyast: Int = svep[0]
-            let äldst: Int = svep[svep.count - 1]
-            let från: Int = lokalStart(äldst, utcOffset)
-            let till: Int = nyast < idag ? lokalStart(nyast + 1, utcOffset) : nu
-            let sek: [PassSuggestions.Second] = till > från
-                ? läsSekunder(Date(timeIntervalSince1970: TimeInterval(från)),
-                              Date(timeIntervalSince1970: TimeInterval(till)))
-                : []
-            for d in svep {
-                let färdigt: Bool = d < idag
-                let a: Int = lokalStart(d, utcOffset)
-                let b: Int = färdigt ? lokalStart(d + 1, utcOffset) : nu
-                let del: [PassSuggestions.Second] = sek.filter { (s: PassSuggestions.Second) -> Bool in
-                    s.time >= a && s.time < b
-                }
-                if del.isEmpty {
-                    // Inga sekunder: en äldre cache för dygnet gäller hellre än ingenting.
-                    if färdigt, let g = gammalCache(dag: d, mapp: mapp) { dygn[d] = g }
-                } else {
-                    dygn[d] = byggDygn(sekunder: del, dag: d, färdigt: färdigt, nu: nu, mapp: mapp, tidszon: tidszon)
-                }
-                klart += 1
-            }
-            anmäl(framsteg, senast: &senastAnmäld, steg: "dygn", klart: klart, av: dagar.count)
-        }
+        // 1. Minuterna och knutens pass.
         var perMinut: [Int: Paslag.Minute] = [:]
         var knutens: [PaslagMärke] = []
         for d in första...idag {
-            guard let c = dygn[d] else { continue }
+            let start: Int = lokalStart(d, utcOffset)
+            let färdigt: Bool = d < idag
+            let slut: Int = färdigt ? lokalStart(d + 1, utcOffset) : nu
+            guard let c = läsDygn(dag: d, start: start, slut: slut, färdigt: färdigt, nu: nu, mapp: mapp,
+                               tidszon: tidszon, läsSekunder: läsSekunder) else { continue }
             let n: Int = min(c.minut.count, min(c.puls.count, c.rörelse.count))
-            if n > 0 { u.dygnMedMinuter += 1 }
-            for j in 0..<n {
-                perMinut[c.minut[j]] = Paslag.Minute(minute: c.minut[j], pulse: c.puls[j], movement: c.rörelse[j])
+            for i in 0..<n {
+                perMinut[c.minut[i]] = Paslag.Minute(minute: c.minut[i], pulse: c.puls[i], movement: c.rörelse[i])
             }
             for k in c.pass where k.slut >= k.start {
                 let typ: PassKind? = k.typ.flatMap { (t: String) -> PassKind? in PassKind(rawValue: t) }
@@ -481,45 +324,20 @@ enum PaslagRakning {
             a.minute < b.minute
         }
 
-        // 2. Nätterna: de som Morgon visar (en per uppvakningsdag, K18 före en gammal inspelning), de ur bandet, de
-        // nyaste först. En dag räknas som sedd först när nattens fönster finns, så att en natt utan resultat inte
-        // stänger dagen för en annan sammanfattning av den.
-        var bandnätter: [BandNatt] = []
-        for s in NightSummary.preferred(summaries) where s.origin == .k18 {
-            if let wd = s.wakeDay { bandnätter.append(BandNatt(dag: wd.daysSince1970, natt: s)) }
-        }
-        u.bandnätterAlla = bandnätter.count
-        bandnätter.sort { (a: BandNatt, b: BandNatt) -> Bool in a.dag > b.dag }
-        let iSpannet: [BandNatt] = bandnätter.filter { (x: BandNatt) -> Bool in x.dag >= första && x.dag <= idag }
-        u.nätterBand = iSpannet.count
+        // 2. Nätterna.
         var nätter: [Paslag.Night] = []
         var sedda: Set<Int> = []
-        var prövade: Int = 0
-        anmäl(framsteg, senast: &senastAnmäld, steg: "nätter", klart: 0, av: iSpannet.count)
-        for x in iSpannet {
-            if Task.isCancelled {
-                u.avbruten = true
-                return u
-            }
-            prövade += 1
-            if sedda.contains(x.dag) { continue }
-            guard let c = läsNattCache(x.natt, dag: x.dag, nu: now, mapp: mapp, läsNatt: läsNatt) else {
-                anmäl(framsteg, senast: &senastAnmäld, steg: "nätter", klart: prövade, av: iSpannet.count)
-                continue
-            }
-            sedda.insert(x.dag)
+        for s in summaries {
+            guard let wd = s.wakeDay, wd.daysSince1970 >= första, wd.daysSince1970 <= idag,
+                  !sedda.contains(wd.daysSince1970) else { continue }
+            sedda.insert(wd.daysSince1970)
+            guard let c = läsNattCache(s, dag: wd.daysSince1970, nu: now, mapp: mapp, läsNatt: läsNatt) else { continue }
             let fönster: [Paslag.Window] = c.fönster.map { (w: PaslagFönsterCache) -> Paslag.Window in
                 Paslag.Window(start: w.start, pulse: w.puls, lnR: w.lnR, stage: w.stadium, awake: w.vaken, half: w.halva)
             }
-            nätter.append(Paslag.Night(day: x.dag, on: c.on, off: c.off, windows: fönster))
-            anmäl(framsteg, senast: &senastAnmäld, steg: "nätter", klart: prövade, av: iSpannet.count)
+            nätter.append(Paslag.Night(day: wd.daysSince1970, on: c.on, off: c.off, windows: fönster))
         }
-        u.nätterMedFönster = nätter.count
         nätter.sort { (a: Paslag.Night, b: Paslag.Night) -> Bool in a.day < b.day }
-        if Task.isCancelled {
-            u.avbruten = true
-            return u
-        }
 
         // 3. Passen: de sparade gäller, och knutens pass som rör ett sparat tas bort.
         let fönsterStart: Int = golv(lokalStart(första, utcOffset), 60)
@@ -543,9 +361,9 @@ enum PaslagRakning {
         }
 
         // 4. Kurvan.
-        let dagarMedSida: Set<Int> = Set((idag - sidoDygn)...idag)
+        let dagar: Set<Int> = Set((idag - sidoDygn)...idag)
         let kurva: Paslag.Curve = Paslag.curve(minutes: minuter, nights: nätter, sessions: sessioner,
-                                               utcOffset: utcOffset, rules: Paslag.Rules(), days: dagarMedSida)
+                                               utcOffset: utcOffset, rules: Paslag.Rules(), days: dagar)
 
         // 5. Sidorna: en dag per natt med uppvakning den dagen.
         var dygnen: [Int: PaslagDag] = [:]
@@ -564,19 +382,17 @@ enum PaslagRakning {
                 dygnen[d] = x
             }
         }
+        var ut: [WakeDay: PaslagSida] = [:]
         for (d, x) in dygnen {
             var bakåt: [PaslagDag] = []
             for e in (d - bakåtDygn)..<d {
                 if let y = dygnen[e] { bakåt.append(y) }
             }
-            u.sidor[WakeDay(daysSince1970: d)] = PaslagSida(idag: x, bakåt: bakåt)
-        }
-        if u.sidor.isEmpty {
-            u.orsak = tomOrsak(u, nyasteNattDag: nätter.last?.day, idag: idag)
+            ut[WakeDay(daysSince1970: d)] = PaslagSida(idag: x, bakåt: bakåt)
         }
 
         // 6. Städning.
         if let m = mapp { PaslagFiler.städa(m, now: now) }
-        return u
+        return ut
     }
 }

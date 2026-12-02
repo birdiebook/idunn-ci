@@ -10,11 +10,9 @@ import XCTest
 import SwiftUI
 import UIKit
 import DemoData
-import HeartRate
 import Night
 import Pass
 import Paslag
-import WhoopFrames
 @testable import Idunn
 
 // MARK: Påhittade dygn
@@ -311,7 +309,7 @@ final class IdunnProvPaslag: XCTestCase {
                  kind: PassKind.promenad),
         ]
         var rnd: PaslagSlump = PaslagSlump(seed: 7)
-        let utfall: PaslagUtfall = PaslagRakning.sidor(
+        let sidor: [WakeDay: PaslagSida] = PaslagRakning.sidor(
             summaries: d.summaries, passen: passen, now: nu,
             utcOffset: { (_: Int) -> Int in zon }, mapp: nil,
             läsSekunder: { (a: Date, b: Date) -> [PassSuggestions.Second] in
@@ -330,7 +328,6 @@ final class IdunnProvPaslag: XCTestCase {
                 return PaslagNattCache(on: n.on, off: n.off, fönster: f)
             },
             tidszon: TimeZone(secondsFromGMT: zon) ?? TimeZone.current)
-        let sidor: [WakeDay: PaslagSida] = utfall.sidor
 
         let sida: PaslagSida = try XCTUnwrap(sidor[dag], "påslagets sida för morgonen")
         XCTAssertTrue(sida.idag.punkter.count > 100, "kurvan har punkter")
@@ -342,135 +339,6 @@ final class IdunnProvPaslag: XCTestCase {
 
         try rendera(MorningCardStack(card: kort, summary: senaste, bundle: paket).environment(\.paslag, sidor),
                     namn: "vag-paslag")
-    }
-
-    /// BESLUT B174. Den riktiga läsvägen: påhittade dygn skrivs som filer i appens mapp (som `IdunnProvVag.skrivDygn`),
-    /// ett av dem bara som arkiv (som när rådygnet raderats efter 14 dagar), nätterna räknas av appens egen laddning
-    /// (`K18Nights.computeDue`), och `PaslagRakning.sidor` körs med standardläsarna `läsSekunder` och `läsNatt` och en
-    /// tillfällig cachemapp. Dagens nyckel jämförs med Morgons (`MorningCardView.days`). En andra körning med cachen
-    /// ska ge samma sidor. Bilden `vag-paslag-filer` ritas ur sidorna filerna gav.
-    func test3PaslagFiler() throws {
-        let fm = FileManager.default
-        try NightFiles.prepareFolder()
-        let finns: [String] = (try? fm.contentsOfDirectory(atPath: NightFiles.folder.path)) ?? []
-        guard finns.isEmpty else {
-            throw XCTSkip("appens mapp har redan \(finns.count) filer: provet går inte över någon annans nätter")
-        }
-        let cache: URL = fm.temporaryDirectory.appendingPathComponent("paslag-prov-" + UUID().uuidString, isDirectory: true)
-        defer {
-            let namn: [String] = (try? fm.contentsOfDirectory(atPath: NightFiles.folder.path)) ?? []
-            for n in namn { try? fm.removeItem(at: NightFiles.folder.appendingPathComponent(n)) }
-            try? fm.removeItem(at: cache)
-        }
-
-        let zon: Int = DemoNights.utcOffsetSeconds
-        let nätter: [DemoK18Nights.Night] = DemoK18Nights.nights(count: 4, stages: true, movementBouts: true)
-        let senaste: DemoK18Nights.Night = try XCTUnwrap(nätter.last)
-        let dag0: WakeDay = WakeDay(Date(timeIntervalSince1970: Double(senaste.wake)), utcOffsetSeconds: zon)
-        let nu: Date = NightLedger.windowEnd(dag0, utcOffsetSeconds: TimeZone.current.secondsFromGMT())
-            .addingTimeInterval(3 * 3600)
-        let nuS: Int = Int(nu.timeIntervalSince1970)
-        XCTAssertEqual(PaslagRakning.lokalDag(nuS, { (_: Int) -> Int in zon }), dag0.daysSince1970,
-                       "klockan står på uppvakningsdagen (i provets zon)")
-
-        // Notiserna per dygnsfil: nätterna, och vakna dagar (tre sekunder per minut, kl 07.30–17.30) som ger minuter med
-        // puls och rörelse. Dagarna är vakna (armen rör sig), så att natten inte förlängs av dem.
-        var perStam: [String: [RawFrame]] = [:]
-        for n in nätter {
-            for x in DemoK18Frames.notifications(n.records) {
-                perStam[DayLog.stem(for: x.time, utcOffsetSeconds: zon), default: []].append(x)
-            }
-        }
-        var rnd: PaslagSlump = PaslagSlump(seed: 31)
-        for k in 0..<8 {
-            let d: Int = dag0.daysSince1970 - k
-            let midnatt: Int = d * 86400 - zon
-            var poster: [K18Record] = []
-            for t in 450..<1050 {
-                let minut: Int = midnatt + t * 60
-                if minut + 3 > nuS { break }
-                let rörelse: Double = 0.04 + abs(rnd.gauss(0, 0.05))
-                let puls: Int = Int((62 + 60 * rörelse + rnd.gauss(0, 2)).rounded())
-                for sek in 0..<3 {
-                    let x: Double = sek % 2 == 0 ? rörelse / 2 : -rörelse / 2
-                    poster.append(K18Record(time: minut + sek, pulse: puls, rr: [],
-                                            gravity: K18Record.Gravity(x: x, y: 0, z: 1),
-                                            skinTemperature: 33.0, bandTemperature: 31.0))
-                }
-            }
-            for x in DemoK18Frames.notifications(poster) {
-                perStam[DayLog.stem(for: x.time, utcOffsetSeconds: zon), default: []].append(x)
-            }
-        }
-
-        // Dygnet som bara finns som arkiv: dag0 − 2. Inget rådygn skrivs för det.
-        let arkivDag: Int = dag0.daysSince1970 - 2
-        let arkivStam: String = DayLog.stem(for: Date(timeIntervalSince1970: Double(arkivDag * 86400 + 43200 - zon)),
-                                            utcOffsetSeconds: zon)
-        for (stam, notiser) in perStam {
-            let sida: Data = RecordingLog.header(utcOffsetSeconds: zon)
-            let ramar: Data = DemoK18Frames.log(notiser)
-            if stam == arkivStam {
-                let dagen: DayLog.Day = try XCTUnwrap(DayLog.day(ofStem: stam))
-                let arkiv: DayArchive = DayArchive.build(day: dagen, sidecar: sida, frames: ramar)
-                NightFiles.write(arkiv.encode(), to: NightFiles.archive(stam))
-            } else {
-                NightFiles.write(sida, to: NightFiles.pulse(stam))
-                NightFiles.write(ramar, to: NightFiles.frames(stam))
-            }
-        }
-        XCTAssertNotNil(perStam[arkivStam], "dygnet som ska vara arkiv har notiser")
-        XCTAssertEqual(NightFiles.rawSize(arkivStam), 0, "inget rådygn för arkivdygnet")
-        XCTAssertGreaterThan(NightFiles.archiveSize(arkivStam), 0, "arkivet är skrivet")
-
-        // Appens laddning av nätterna, och Morgons val av dem.
-        XCTAssertTrue(K18Nights.computeDue(now: nu), "något räknades och sparades")
-        let k18: [NightSummary] = K18Nights.summaries()
-        XCTAssertFalse(k18.isEmpty, "nätter ur bandet")
-
-        // Körningen med standardläsarna och en tillfällig cache.
-        var anmälningar: Int = 0
-        let ut1: PaslagUtfall = PaslagRakning.sidor(
-            summaries: k18, passen: [], now: nu, utcOffset: { (_: Int) -> Int in zon }, mapp: cache,
-            tidszon: TimeZone(secondsFromGMT: zon) ?? TimeZone.current,
-            framsteg: { (_: String, _: Int, _: Int) -> Void in anmälningar += 1 })
-        print("PROV: påslag filer: \(ut1.dygnMedMinuter) dygn med minuter av \(ut1.dygnTotalt), "
-              + "\(ut1.nätterMedFönster) nätter med fönster av \(ut1.nätterBand), \(ut1.sidor.count) sidor, "
-              + "\(anmälningar) anmälningar, orsak: \(ut1.orsak ?? "-")")
-        XCTAssertGreaterThanOrEqual(ut1.dygnMedMinuter, 5, "dygnen med påhittade sekunder har minuter")
-        XCTAssertGreaterThan(anmälningar, 0, "framsteg anmäls")
-        XCTAssertFalse(ut1.avbruten)
-
-        // Dagens nyckel är Morgons: kortets dag (`MorningCard.Day.day`) finns bland sidorna.
-        let morgnar: [MorningCard.Day] = MorningCardView.days(summaries: k18)
-        if let sista = morgnar.last {
-            XCTAssertEqual(sista.day, dag0, "Morgons senaste dag är uppvakningsdagen")
-        }
-        let sida: PaslagSida = try XCTUnwrap(ut1.sidor[dag0], "påslagets sida för den senaste natten ur filerna: \(ut1.orsak ?? "-")")
-        XCTAssertTrue(sida.idag.punkter.count > 50, "kurvan har punkter")
-
-        // Arkivdygnet har minuter i cachen.
-        let arkivCache: PaslagDygnCache = try XCTUnwrap(
-            PaslagFiler.läs(PaslagDygnCache.self, från: PaslagFiler.url(cache, "dygn-", arkivDag)),
-            "cachen för dygnet som bara finns som arkiv")
-        XCTAssertFalse(arkivCache.minut.isEmpty, "arkivdygnet gav minuter")
-
-        // En andra körning med cachen ger samma sidor.
-        let ut2: PaslagUtfall = PaslagRakning.sidor(
-            summaries: k18, passen: [], now: nu, utcOffset: { (_: Int) -> Int in zon }, mapp: cache,
-            tidszon: TimeZone(secondsFromGMT: zon) ?? TimeZone.current)
-        XCTAssertEqual(ut2.sidor, ut1.sidor, "cachen ger samma sidor")
-        XCTAssertEqual(ut2.dygnMedMinuter, ut1.dygnMedMinuter)
-
-        // Bilden: sidorna filerna gav, på Morgons kort ur den vanliga provdatan (nyckeln är kortets dag).
-        let demo = try IdunnProv.laddaDemo()
-        let demoNätter: [Trends.IdunNight] = demo.summaries.compactMap(\.idunNight) + demo.history
-        let demoDagar: [MorningCard.Day] = MorningCard.days(idun: Trends.idunValues(demoNätter))
-        let kort: MorningCard.Day = try XCTUnwrap(demoDagar.last)
-        let demoNatt: NightSummary = try XCTUnwrap(MorningCardView.nights(demo.summaries)[kort.day])
-        try rendera(MorningCardStack(card: kort, summary: demoNatt, bundle: demo.bundles[kort.day])
-                        .environment(\.paslag, [kort.day: sida]),
-                    namn: "vag-paslag-filer")
     }
 
     // MARK: Ritverktygen (som IdunnProvH23)
