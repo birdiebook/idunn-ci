@@ -503,11 +503,22 @@ struct PaslagMatare: View {
                             style: StrokeStyle(lineWidth: linje, lineCap: .round))
                     .rotationEffect(.degrees(Self.start))
                     .opacity(0.9)
-                Circle()
-                    .fill(Tema.text)
-                    .frame(width: linje + 6, height: linje + 6)
-                    .overlay(Circle().stroke(Tema.card, lineWidth: 3))
-                    .offset(x: r * CGFloat(cos(vinkel)), y: r * CGFloat(sin(vinkel)))
+                // Markören som hos Whoop: en vit kapsel tvärs över bågen, riktad mot mitten, och en svag visare
+                // inåt som tonar bort. Ritad vid vinkeln 0 och vriden till värdet.
+                ZStack {
+                    Capsule()
+                        .fill(LinearGradient(colors: [Tema.text.opacity(0), Tema.text.opacity(0.28)],
+                                             startPoint: .leading, endPoint: .trailing))
+                        .frame(width: r * 0.32, height: 5)
+                        .offset(x: r - linje / 2 - r * 0.16 - 3)
+                    Capsule()
+                        .fill(Tema.text)
+                        .frame(width: linje + 10, height: 6)
+                        .shadow(color: Color.black.opacity(0.45), radius: 2)
+                        .offset(x: r)
+                }
+                .frame(width: storlek, height: storlek)
+                .rotationEffect(.radians(vinkel))
                 VStack(spacing: 2) {
                     Text(Fmt.num(v, 1))
                         .font(Tema.mono(54, .bold))
