@@ -598,7 +598,10 @@ struct MorningCardStack: View {
             } else {
                 Color.clear.frame(height: 12)
             }
-            // BESLUT B173. Påslaget: dygnets kurva, bara när den finns (B65).
+            if läge == nil, h.bedtime != nil {
+                ikväll.padding(.bottom, 12)
+            }
+            // BESLUT B173 · BESLUT B186. Stressen: dygnets kurva, bara när den finns (B65), under Ikväll.
             if let p = paslag[card.day] {
                 NavigationLink {
                     PaslagSkarm(sida: p)
@@ -607,9 +610,6 @@ struct MorningCardStack: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.bottom, 12)
-            }
-            if läge == nil, h.bedtime != nil {
-                ikväll.padding(.bottom, 12)
             }
             // BESLUT B165. Veckan står när någon dag har sömnpoäng eller återhämtning (sömnpoängen finns från första natten).
             if (h.last("sleepScore", days: 7, ending: card.day) + h.last("recovery", days: 7, ending: card.day))
