@@ -31,6 +31,8 @@ struct DataView: View {
     @ObservedObject private var kopia = DygnskopiaModell.shared
     /// BESLUT B130. Dagboken: kvällens taggar och morgonens skattning.
     @ObservedObject private var dagbok = DagbokModell.shared
+    /// BESLUT B174. Påslagets läge: räknar, klart eller tomt (och varför).
+    @ObservedObject private var paslag = PaslagModell.shared
     @State private var importing = false
     /// PLAN.md A3. Reglaget "Whoop-appen är borta": av som förval.
     @AppStorage(Recorder.utanWhoopKey) private var utanWhoop = false
@@ -63,7 +65,8 @@ struct DataView: View {
             onKväll: { dagbok.öppnaKväll() },
             onMorgon: { dagbok.öppnaMorgon() },
             räknar: recorder.computingNights,
-            onRäknaOm: { recorder.recomputeRecentNights() }
+            onRäknaOm: { recorder.recomputeRecentNights() },
+            paslag: paslag.läge
         )
         .onAppear { recorder.refresh() }
         .fileImporter(
@@ -148,6 +151,8 @@ struct DataScreen: View {
     /// BESLUT B162. Räkna om nätterna: reserven om den automatiska regeln missar något. `nil` = ingen knapp.
     var räknar = false
     var onRäknaOm: (() -> Void)? = nil
+    /// BESLUT B174. Påslagets läge i ord; `nil` (förval, provet) döljer raden.
+    var paslag: PaslagLäge?
 
     /// METOD M28. Nätterna ur K18, för kontrollen.
     private var k18Nights: [NightSummary] {
@@ -216,6 +221,19 @@ struct DataScreen: View {
                 } footer: {
                     if onRäknaOm != nil {
                         Text("Nätterna räknas om av sig själva när ny data kommer från bandet. Knappen räknar om de tre senaste ändå.")
+                    }
+                }
+            }
+
+            // BESLUT B174. Påslaget räknas av sig självt; raden säger var det är: väntar, räknar, klart eller tomt (och varför).
+            if let paslag {
+                Section {
+                    HStack {
+                        Label("Påslag", systemImage: "bolt")
+                        Spacer()
+                        Text(paslagText(paslag))
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.trailing)
                     }
                 }
             }
@@ -344,6 +362,25 @@ struct DataScreen: View {
                 MarkMenu(lastLabel: lastMarker, count: markerCount, onMark: onMark)
             }
         }
+    }
+}
+
+/// BESLUT B174. Påslagets läge i ord, utan mätvärden: bara antal, klockslag och hur länge räkningen tog.
+private func paslagText(_ läge: PaslagLäge) -> String {
+    switch läge {
+    case .väntar:
+        return "väntar på nätterna"
+    case .räknar(let steg, let klart, let av):
+        return av > 0 ? "räknar, \(steg) \(klart) av \(av)" : "räknar"
+    case .klar(let dygn, let när, let sekunder):
+        let f: DateFormatter = DateFormatter()
+        f.dateFormat = "HH:mm"
+        let tid: String = sekunder < 60 ? "\(sekunder) s" : "\(sekunder / 60) min \(sekunder % 60) s"
+        return "klart: \(dygn) dygn, \(f.string(from: när)), \(tid)"
+    case .tomt(let orsak):
+        return "tomt: " + orsak
+    case .avbruten:
+        return "avbruten, fortsätter när appen blir aktiv"
     }
 }
 
