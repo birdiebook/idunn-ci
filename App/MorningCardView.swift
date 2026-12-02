@@ -12,10 +12,10 @@ import WhoopFrames
 /// Återhämtning, Sömn öppnar Natten), och ett mått per rad som en prick på det egna bandet. Bara Idunns nätter (BESLUT
 /// B40): baslinjen byggs av dem, och innan normalområdet finns står hur långt den kommit. Svep åt höger för föregående
 /// morgon, åt vänster tillbaka, eller pilarna i "‹ Idag ›" överst (BESLUT B82). Ett tryck på en rad mot ditt normala öppnar
-/// måttets trend, och veckoremsan öppnar Återhämtnings (BESLUT B82). Uppe till höger bandets batteri och om det är
+/// måttets trend, och veckans diagram (sömn och återhämtning, BESLUT B165) öppnar Återhämtnings (BESLUT B82). Uppe till höger bandets batteri och om det är
 /// anslutet, som öppnar Data (BESLUT B38, B82). Det som hänger på spåret H ritas när talen finns (`Huvudtal`, BESLUT B65): Behov och
 /// Ikväll med grundbehov och sömnbrist från första natten (H1), Sömn-ringen från första natten (H2, BESLUT B71) och
-/// Återhämtnings-ringen och veckoremsan från andra (H3, BESLUT B72). Raderna räknas i IdunnKit (`MorningCard`).
+/// Återhämtnings-ringen från andra (H3, BESLUT B72); veckans diagram när någon av dem finns. Raderna räknas i IdunnKit (`MorningCard`).
 struct MorningCardView: View {
     @EnvironmentObject private var recorder: Recorder
     /// BESLUT B65. Sömnbehovet och veckan utan klocka.
@@ -600,7 +600,9 @@ struct MorningCardStack: View {
             if läge == nil, h.bedtime != nil {
                 ikväll.padding(.bottom, 12)
             }
-            if h.last("recovery", days: 7, ending: card.day).contains(where: { (v: Double?) -> Bool in v != nil }) {
+            // BESLUT B165. Veckan står när någon dag har sömnpoäng eller återhämtning (sömnpoängen finns från första natten).
+            if (h.last("sleepScore", days: 7, ending: card.day) + h.last("recovery", days: 7, ending: card.day))
+                .contains(where: { (v: Double?) -> Bool in v != nil }) {
                 veckan
             }
         }
@@ -757,30 +759,32 @@ struct MorningCardStack: View {
         return VStack(spacing: 0) {
             trend(.hrv) {
                 BandRad(namn: namn("HRV", hrv), text: hrv.map { (r: MorningCard.Row) -> String in Fmt.num(r.value) + " ms" },
-                        värde: hrv?.value, område: hrv?.range, axel: hrv?.track, bra: 1, skala: .heltal, vidare: true)
+                        värde: hrv?.value, område: hrv?.range, axel: hrv?.track, bra: 1, vidare: true,
+                        bygger: hrv?.rangeBuilding ?? false)
             }
             trend(.resting) {
                 BandRad(namn: namn("Vilopuls", vilo), text: vilo.map { (r: MorningCard.Row) -> String in Fmt.num(r.value) },
-                        värde: vilo?.value, område: vilo?.range, axel: vilo?.track, bra: -1, skala: .heltal, vidare: true)
+                        värde: vilo?.value, område: vilo?.range, axel: vilo?.track, bra: -1, vidare: true,
+                        bygger: vilo?.rangeBuilding ?? false)
             }
             trend(.breathing) {
                 BandRad(namn: namn("Andning", andning),
                         text: andning.map { (r: MorningCard.Row) -> String in Fmt.num(r.value, 1) },
-                        värde: andning?.value, område: andning?.range, axel: andning?.track, skala: .endecimal, vidare: true)
+                        värde: andning?.value, område: andning?.range, axel: andning?.track, vidare: true,
+                        bygger: andning?.rangeBuilding ?? false)
             }
             trend(.skin) {
                 hudrad(hud, sista: false, vidare: true)
             }
             trend(.sleep) {
                 BandRad(namn: namn("Sovtid", sov), text: sov.map { (r: MorningCard.Row) -> String in Fmt.hm(hours: r.value) },
-                        värde: sov?.value, område: sov?.range, axel: sov?.track, bra: 1, skala: .timmar, vidare: true,
-                        sista: slutrad == 1)
+                        värde: sov?.value, område: sov?.range, axel: sov?.track, bra: 1, vidare: true, sista: slutrad == 1,
+                        bygger: sov?.rangeBuilding ?? false)
             }
             if let r = snarkar {
                 trend(.snoring) {
                     BandRad(namn: namn("Snarkning", r), text: Fmt.num(r.value, 1), värde: r.value, område: r.range,
-                            axel: r.track, bra: -1, skala: .endecimal, vidare: true,
-                            sista: väckt.isEmpty)
+                            axel: r.track, bra: -1, vidare: true, sista: väckt.isEmpty)
                 }
             }
             if !väckt.isEmpty {
@@ -798,13 +802,11 @@ struct MorningCardStack: View {
             let o: ClosedRange<Double>? = r.range.map { (x: ClosedRange<Double>) -> ClosedRange<Double> in
                 (x.lowerBound - ref)...(x.upperBound - ref)
             }
-            // BESLUT B166. Axeln flyttas som området, så att avvikelsen står på samma spridning.
-            let t: ClosedRange<Double> = (r.track.lowerBound - ref)...(r.track.upperBound - ref)
-            BandRad(namn: namn("Hudtemp", r), text: Fmt.signedDegrees(a), värde: a, område: o, axel: t, bra: 0,
-                    skala: .avvikelse, vidare: vidare, sista: sista)
+            BandRad(namn: namn("Hudtemp", r), text: Fmt.signedDegrees(a), värde: a, område: o, bra: 0, vidare: vidare,
+                    sista: sista, bygger: r.rangeBuilding)
         } else if let r = r {
             BandRad(namn: namn("Hudtemp", r), text: Fmt.num(r.value, 1) + "°", värde: r.value, område: r.range,
-                    axel: r.track, skala: .grader, vidare: vidare, sista: sista)
+                    axel: r.track, vidare: vidare, sista: sista)
         } else {
             BandRad(namn: "Hudtemp", vidare: vidare, sista: sista)
         }
@@ -904,38 +906,59 @@ struct MorningCardStack: View {
         }
     }
 
+    /// BESLUT B165 · METOD M56 · METOD M57. Veckans sömnpoäng och återhämtning som två linjer, i Whoops form: sömnen i
+    /// blått med sin skala till vänster, återhämtningen som en grå linje med punkterna i återhämtningens färg och sin skala
+    /// till höger, båda 0–100 med rutnätet på återhämtningens gränser. Dagens kolumn markerad, dag och datum under.
     private var veckan: some View {
         let dagar: [WakeDay] = (0..<7).map { (k: Int) -> WakeDay in card.day - (6 - k) }
-        let tal: [Double?] = h.last("recovery", days: 7, ending: card.day)
-        // BESLUT B82. Veckoremsan öppnar Återhämtnings trend för veckan som slutar kortets morgon.
+        let sömn: [Double?] = h.last("sleepScore", days: 7, ending: card.day)
+        let återhämtning: [Double?] = h.last("recovery", days: 7, ending: card.day)
+        let heltal = { (v: Double) -> String in "\(Int(v.rounded()))" }
+        let axel = Linjepar.Axel(lo: 0, hi: 100, linjer: [0, 33, 66, 100],
+                                 vänster: { (v: Double) -> (String, Color) in (heltal(v), Tema.accent) },
+                                 höger: { (v: Double) -> (String, Color) in (heltal(v) + "%", Tema.recovery(v)) })
+        // BESLUT B82. Ett tryck öppnar Återhämtnings trend för veckan som slutar kortets morgon.
         return NavigationLink {
             TrendsView(mått: .recovery, period: .week, slut: card.day)
         } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                Kortrubrik(text: "Veckan", höger: "›", högerFärg: Tema.dim)
-                HStack(alignment: .bottom) {
-                    ForEach(0..<7, id: \.self) { (i: Int) in
-                        let v: Double? = tal[i]
-                        let c: Color = v.map { (x: Double) -> Color in Tema.recovery(x) } ?? Tema.track
-                        VStack(spacing: 3) {
-                            Text(v.map { (x: Double) -> String in "\(Int(x.rounded()))" } ?? "–")
-                                .font(Tema.mono(10, .regular))
-                                .foregroundStyle(v == nil ? Tema.faint : c)
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(c)
-                                .frame(width: 12, height: v.map { (x: Double) -> CGFloat in CGFloat(x * 0.38) } ?? 4)
-                            Text(Fmt.weekday(dagar[i]))
-                                .font(.system(size: 9))
-                                .foregroundStyle(i == 6 ? Tema.text : Tema.faint)
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    (Text("Sömn").foregroundStyle(Tema.accent) + Text(" & återhämtning").foregroundStyle(Tema.dim))
+                        .textCase(.uppercase)
+                        .font(.system(size: 10, weight: .bold))
+                        .tracking(1.4)
+                    Spacer(minLength: 4)
+                    Text("›")
+                        .font(Tema.mono(11))
+                        .foregroundStyle(Tema.dim)
                 }
-                .frame(height: 64, alignment: .bottom)
+                Linjepar(a: Linjepar.Serie(värden: sömn, linje: Tema.accent.opacity(0.5),
+                                           färg: { (_: Double) -> Color in Tema.accent }, format: heltal),
+                         b: Linjepar.Serie(värden: återhämtning, linje: Tema.dim.opacity(0.5),
+                                           färg: { (v: Double) -> Color in Tema.recovery(v) },
+                                           format: { (v: Double) -> String in heltal(v) + "%" }),
+                         etiketter: dagar.map { (d: WakeDay) -> String in Fmt.weekday(d) },
+                         datum: dagar.map { (d: WakeDay) -> String in Fmt.dag(d) },
+                         axel: axel, höjd: 250, linjebredd: 2.6, ring: 11, talstorlek: 14, talvikt: .bold)
             }
             .kort()
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Sömn och återhämtning, veckan")
+        .accessibilityValue(Self.veckotext(dagar: dagar, sömn: sömn, återhämtning: återhämtning))
+    }
+
+    /// BESLUT B165. Veckan i ord för VoiceOver: "tor sömn 71, återhämtning 50 %; …". En dag utan tal hoppas över.
+    static func veckotext(dagar: [WakeDay], sömn: [Double?], återhämtning: [Double?]) -> String {
+        var delar: [String] = []
+        for i in 0..<dagar.count {
+            var tal: [String] = []
+            if i < sömn.count, let s = sömn[i] { tal.append("sömn \(Int(s.rounded()))") }
+            if i < återhämtning.count, let r = återhämtning[i] { tal.append("återhämtning \(Int(r.rounded())) %") }
+            if !tal.isEmpty { delar.append(Fmt.weekday(dagar[i]) + " " + tal.joined(separator: ", ")) }
+        }
+        return delar.joined(separator: "; ")
     }
 }
 

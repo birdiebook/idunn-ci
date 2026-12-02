@@ -148,13 +148,12 @@ struct RecoveryStack: View {
         return VStack(spacing: 0) {
             hrvrad(hrv)
             BandRad(namn: "Vilopuls", text: vilo.map { (r: MorningCard.Row) -> String in Fmt.num(r.value) },
-                    värde: vilo?.value, område: vilo?.range, axel: vilo?.track, bra: -1, skala: .heltal)
+                    värde: vilo?.value, område: vilo?.range, axel: vilo?.track, bra: -1)
             BandRad(namn: "Andning", text: andning.map { (r: MorningCard.Row) -> String in Fmt.num(r.value, 1) },
-                    värde: andning?.value, område: andning?.range, axel: andning?.track, skala: .endecimal,
+                    värde: andning?.value, område: andning?.range, axel: andning?.track,
                     sista: huvudtal.sleepVsNeed == nil || huvudtal.sleepVsNeedRange == nil)
             if let s = huvudtal.sleepVsNeed, let o = huvudtal.sleepVsNeedRange {
-                BandRad(namn: "Sömn", text: "\(Int(s.rounded()))%", värde: s, område: o, bra: 1, skala: .procent,
-                        sista: true)
+                BandRad(namn: "Sömn", text: "\(Int(s.rounded()))%", värde: s, område: o, bra: 1, sista: true)
             }
         }
         .radkort()
@@ -162,8 +161,7 @@ struct RecoveryStack: View {
 
     @ViewBuilder private func hrvrad(_ r: MorningCard.Row?) -> some View {
         let rad: BandRad = BandRad(namn: "HRV", text: r.map { (x: MorningCard.Row) -> String in Fmt.num(x.value) + " ms" },
-                                   värde: r?.value, område: r?.range, axel: r?.track, bra: 1, skala: .heltal,
-                                   vidare: summary != nil)
+                                   värde: r?.value, område: r?.range, axel: r?.track, bra: 1, vidare: summary != nil)
         if let s = summary {
             NavigationLink {
                 NightMetricScreen(metric: .hrv, summary: s)

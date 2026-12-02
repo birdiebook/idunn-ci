@@ -189,13 +189,40 @@ struct TidDiagram: View {
     }
 }
 
-/// BESLUT B79. Sömn mot behov som två linjer (användaren 2026-11-09): sömnen i blått och behovet i ljusgrått, varje punkt
-/// med sitt tal, det högre talet ovanför sin punkt och det lägre under, och dagens kolumn markerad. Timmar.
-struct SömnMotBehov: View {
-    let sömn: [Double?]
-    let behov: [Double?]
+/// BESLUT B79 · BESLUT B165. Två serier som linjer över dagarna (användaren 2026-11-09 och 2026-12-02, i Whoops form):
+/// varje punkt en ring med sitt tal, det högre talet ovanför sin punkt och det lägre under, och dagens kolumn markerad.
+/// Med `axel` står skalan fast, med rutnätet på axelns linjer och talen på sidorna; utan följer skalan värdena. Används av
+/// Sömn mot behov på Natten och veckan på Morgon.
+struct Linjepar: View {
+    struct Serie {
+        var värden: [Double?]
+        /// Linjens färg.
+        var linje: Color
+        /// Ringens och talets färg för ett värde.
+        var färg: (Double) -> Color
+        var format: (Double) -> String
+    }
+
+    /// En fast skala: rutnätet på `linjer`, och ett tal per linje till vänster och till höger (utan står sidan tom).
+    struct Axel {
+        var lo: Double
+        var hi: Double
+        var linjer: [Double]
+        var vänster: ((Double) -> (String, Color))? = nil
+        var höger: ((Double) -> (String, Color))? = nil
+    }
+
+    let a: Serie
+    let b: Serie
     let etiketter: [String]
+    /// En andra rad under dagarna (datumet), om den finns.
+    var datum: [String]? = nil
+    var axel: Axel? = nil
     var höjd: CGFloat = 190
+    var linjebredd: CGFloat = 1.8
+    var ring: CGFloat = 9
+    var talstorlek: CGFloat = 11
+    var talvikt: Font.Weight = .regular
 
     var body: some View {
         Canvas { (ctx: inout GraphicsContext, size: CGSize) in
@@ -208,36 +235,66 @@ struct SömnMotBehov: View {
     private func teckna(_ ctx: GraphicsContext, _ size: CGSize) {
         let W: CGFloat = size.width
         let H: CGFloat = size.height
-        let pt: CGFloat = 24
-        let pb: CGFloat = 40
+        let pl: CGFloat = axel?.vänster == nil ? 0 : 30
+        let pr: CGFloat = axel?.höger == nil ? 0 : 38
+        let pt: CGFloat = axel == nil ? 24 : talstorlek + ring / 2 + 10
+        let pb: CGFloat = datum == nil ? 40 : 60
+        let iw: CGFloat = W - pl - pr
         let ih: CGFloat = H - pt - pb
-        let n: Int = max(sömn.count, behov.count)
-        guard n > 0, ih > 0 else { return }
-        let alla: [Double] = (sömn + behov).compactMap { (v: Double?) -> Double? in v }
-        guard let minst = alla.min(), let mest = alla.max() else { return }
-        let luft: Double = max(0.5, (mest - minst) * 0.3)
-        let lo: Double = minst - luft
-        let hi: Double = mest + luft
-        let steg: CGFloat = W / CGFloat(n)
-        let xi = { (i: Int) -> CGFloat in steg * CGFloat(i) + steg / 2 }
-        let yv = { (v: Double) -> CGFloat in pt + ih - CGFloat((v - lo) / (hi - lo)) * ih }
+        let n: Int = max(a.värden.count, b.värden.count)
+        guard n > 0, iw > 0, ih > 0 else { return }
+        var lo: Double
+        var hi: Double
+        if let ax = axel {
+            lo = ax.lo
+            hi = ax.hi
+        } else {
+            let alla: [Double] = (a.värden + b.värden).compactMap { (v: Double?) -> Double? in v }
+            guard let minst = alla.min(), let mest = alla.max() else { return }
+            let luft: Double = max(0.5, (mest - minst) * 0.3)
+            lo = minst - luft
+            hi = mest + luft
+        }
+        if hi - lo < 1e-9 { hi = lo + 1 }
+        let lo2: Double = lo
+        let hi2: Double = hi
+        let steg: CGFloat = iw / CGFloat(n)
+        let xi = { (i: Int) -> CGFloat in pl + steg * CGFloat(i) + steg / 2 }
+        let yv = { (v: Double) -> CGFloat in pt + ih - CGFloat((v - lo2) / (hi2 - lo2)) * ih }
 
-        for g in 0...3 {
-            let y: CGFloat = pt + ih * CGFloat(g) / 3
+        func linje(_ y: CGFloat) {
             var p = Path()
-            p.move(to: CGPoint(x: 0, y: y))
-            p.addLine(to: CGPoint(x: W, y: y))
+            p.move(to: CGPoint(x: pl, y: y))
+            p.addLine(to: CGPoint(x: W - pr, y: y))
             ctx.stroke(p, with: .color(Color.white.opacity(0.05)), lineWidth: 1)
+        }
+        if let ax = axel {
+            for v in ax.linjer {
+                let y: CGFloat = yv(v)
+                linje(y)
+                if let f = ax.vänster {
+                    let (text, färg): (String, Color) = f(v)
+                    ctx.etikett(text, CGPoint(x: pl - 6, y: y), storlek: 11, färg: färg, ankare: .trailing, vikt: .semibold)
+                }
+                if let f = ax.höger {
+                    let (text, färg): (String, Color) = f(v)
+                    ctx.etikett(text, CGPoint(x: W - pr + 6, y: y), storlek: 11, färg: färg, ankare: .leading,
+                                vikt: .semibold)
+                }
+            }
+        } else {
+            for g in 0...3 { linje(pt + ih * CGFloat(g) / 3) }
         }
         let markering = Path(roundedRect: CGRect(x: xi(n - 1) - steg / 2 + 4, y: pt - 20, width: steg - 8,
                                                  height: ih + 20 + pb - 4), cornerRadius: 6)
         ctx.fill(markering, with: .color(Color.white.opacity(0.05)))
 
-        func serie(_ v: [Double?], _ färg: Color, _ ovanför: (Int) -> Bool) {
+        let avstånd: CGFloat = ring / 2 + 4.5
+        func serie(_ s: Serie, _ ovanför: (Int) -> Bool) {
             var p = Path()
             var pen = false
             for i in 0..<n {
-                guard i < v.count, let x = v[i] else {
+                guard i < s.värden.count, let x = s.värden[i] else {
                     pen = false
                     continue
                 }
@@ -245,29 +302,62 @@ struct SömnMotBehov: View {
                 if pen { p.addLine(to: pkt) } else { p.move(to: pkt) }
                 pen = true
             }
-            ctx.stroke(p, with: .color(färg.opacity(0.7)), style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+            ctx.stroke(p, with: .color(s.linje), style: StrokeStyle(lineWidth: linjebredd, lineCap: .round, lineJoin: .round))
             for i in 0..<n {
-                guard i < v.count, let x = v[i] else { continue }
-                let ring = Path(ellipseIn: CGRect(x: xi(i) - 4.5, y: yv(x) - 4.5, width: 9, height: 9))
-                ctx.fill(ring, with: .color(Tema.bg))
-                ctx.stroke(ring, with: .color(färg), lineWidth: 2)
+                guard i < s.värden.count, let x = s.värden[i] else { continue }
+                let färg: Color = s.färg(x)
+                let r = Path(ellipseIn: CGRect(x: xi(i) - ring / 2, y: yv(x) - ring / 2, width: ring, height: ring))
+                ctx.fill(r, with: .color(Tema.bg))
+                ctx.stroke(r, with: .color(färg), lineWidth: max(2, ring / 4.5))
                 let upp: Bool = ovanför(i)
-                ctx.etikett(Fmt.hm(hours: x), CGPoint(x: xi(i), y: yv(x) + (upp ? -9 : 9)), storlek: 11, färg: färg,
-                            ankare: upp ? .bottom : .top)
+                ctx.etikett(s.format(x), CGPoint(x: xi(i), y: yv(x) + (upp ? -avstånd : avstånd)), storlek: talstorlek,
+                            färg: färg, ankare: upp ? .bottom : .top, vikt: talvikt)
             }
         }
-        // Det högre talet står ovanför sin punkt, det lägre under, så att de aldrig krockar.
-        let behovÖver = { (i: Int) -> Bool in
-            guard i < behov.count, let b = behov[i] else { return true }
-            guard i < sömn.count, let s = sömn[i] else { return true }
-            return b >= s
+        // Det högre talet står ovanför sin punkt, det lägre under, så att de aldrig krockar. Står en serie ensam en dag
+        // hamnar talet ovanför.
+        let aÖver = { (i: Int) -> Bool in
+            guard i < a.värden.count, let x = a.värden[i] else { return false }
+            guard i < b.värden.count, let y = b.värden[i] else { return true }
+            return x >= y
         }
-        serie(behov, Tema.awake, behovÖver)
-        serie(sömn, Tema.accent, { (i: Int) -> Bool in !behovÖver(i) })
+        let bÖver = { (i: Int) -> Bool in
+            guard i < a.värden.count, a.värden[i] != nil else { return true }
+            return !aÖver(i)
+        }
+        serie(a, aÖver)
+        serie(b, bÖver)
 
         for i in 0..<min(n, etiketter.count) {
-            ctx.etikett(etiketter[i], CGPoint(x: xi(i), y: H - 12), färg: i == n - 1 ? Tema.text : Tema.faint)
+            let idag: Bool = i == n - 1
+            if let d = datum {
+                ctx.etikett(etiketter[i], CGPoint(x: xi(i), y: H - 27), storlek: 12, färg: idag ? Tema.text : Tema.dim,
+                            mono: false, vikt: idag ? .bold : .medium)
+                if i < d.count {
+                    ctx.etikett(d[i], CGPoint(x: xi(i), y: H - 11), storlek: 11, färg: idag ? Tema.text : Tema.dim,
+                                vikt: .bold)
+                }
+            } else {
+                ctx.etikett(etiketter[i], CGPoint(x: xi(i), y: H - 12), färg: idag ? Tema.text : Tema.faint)
+            }
         }
+    }
+}
+
+/// BESLUT B79. Sömn mot behov som två linjer (användaren 2026-11-09): sömnen i blått och behovet i ljusgrått. Timmar.
+struct SömnMotBehov: View {
+    let sömn: [Double?]
+    let behov: [Double?]
+    let etiketter: [String]
+    var höjd: CGFloat = 190
+
+    var body: some View {
+        let timmar = { (v: Double) -> String in Fmt.hm(hours: v) }
+        Linjepar(a: Linjepar.Serie(värden: behov, linje: Tema.awake.opacity(0.7),
+                                   färg: { (_: Double) -> Color in Tema.awake }, format: timmar),
+                 b: Linjepar.Serie(värden: sömn, linje: Tema.accent.opacity(0.7),
+                                   färg: { (_: Double) -> Color in Tema.accent }, format: timmar),
+                 etiketter: etiketter, höjd: höjd)
     }
 }
 
