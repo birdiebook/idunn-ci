@@ -1,0 +1,4 @@
+6322a83689ee36d51568b63349270d167abf116e spegel 2026-12-02T16:55:36Z run 46929878832
+== testflight (arkiv, signering, uppladdning)
+RÖTT: bygget nådde inte TestFlight (se körningen 46929878832)
+FEL: hemligheten APP_STORE_CONNECT_ISSUER_ID saknas i spegelns Actions-hemligheter.
