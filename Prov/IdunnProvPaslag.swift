@@ -86,11 +86,15 @@ private enum PaslagProvdag {
     static let kväll: ClosedRange<Int> = (20 * 60 + 30)...(20 * 60 + 59)
     /// Provdagens axel slutar här (som "nu" en kväll).
     static let slut: Int = 23 * 60
+    /// BESLUT B185. Bandet av: inga minuter alls (40 minuter).
+    static let bandetAv: Range<Int> = (13 * 60)..<(13 * 60 + 40)
+    /// BESLUT B185. Bandet på men pulsen saknas (20 minuter): linjen dras över luckan.
+    static let utanPuls: Range<Int> = (18 * 60)..<(18 * 60 + 20)
 }
 
 /// Ett dygns sida (`PaslagSida`) ur påhittade dygn: 42 dygn före `dag` så att varje dygn av de 14 har 28 dygn bakom sig.
 /// Var fjärde dygn har en bastu klockan 17 (ett pass), var femte en orolig kvällsstund utanför pass.
-private func paslagSida(dag: Int) -> PaslagSida? {
+private func paslagSida(dag: Int, luckor: Bool = false) -> PaslagSida? {
     let antal: Int = 42
     let första: Int = dag - antal
     let zon: Int = 3600
@@ -128,6 +132,11 @@ private func paslagSida(dag: Int) -> PaslagSida? {
     let dag0: Int = dag * 1440 - 60
     let on: Int = (dag0 - 60) * 60
     nätter.append(paslagNatt(day: dag, on: on, off: on + 8 * 3600, &rnd))
+    // BESLUT B185. Timmen före nattens början har bandets poster (utan slump), så att provdagens axel inte börjar med ett
+    // tomt fält som bandet av.
+    for m in (dag0 - 60)..<dag0 {
+        minuter.append(Paslag.Minute(minute: m, pulse: 52, movement: 0.005))
+    }
     for m in dag0..<(dag0 + 420) {
         minuter.append(Paslag.Minute(minute: m, pulse: 52 + rnd.gauss(0, 2), movement: 0.005))
     }
@@ -147,7 +156,10 @@ private func paslagSida(dag: Int) -> PaslagSida? {
             mål = 80.0
         }
         puls += (mål - puls) * 0.4
-        minuter.append(Paslag.Minute(minute: dag0 + t, pulse: puls + rnd.gauss(0, 2.5), movement: rörelse))
+        let slump: Double = rnd.gauss(0, 2.5)
+        if luckor && PaslagProvdag.bandetAv.contains(t) { continue }
+        let saknas: Bool = luckor && PaslagProvdag.utanPuls.contains(t)
+        minuter.append(Paslag.Minute(minute: dag0 + t, pulse: saknas ? nil : puls + slump, movement: rörelse))
     }
     pass.append(Paslag.Session(start: dag0 + PaslagProvdag.bastu.lowerBound, end: dag0 + PaslagProvdag.bastu.upperBound))
     pass.append(Paslag.Session(start: dag0 + PaslagProvdag.promenad.lowerBound,
@@ -281,6 +293,45 @@ final class IdunnProvPaslag: XCTestCase {
         try rendera(MorningCardStack(card: kort, summary: senaste, bundle: paket), namn: "paslag-morgon-utan")
     }
 
+
+    /// BESLUT B185. Luckorna och markeringen: ett dygn med bandet av i 40 minuter (inga minuter alls) och 20 minuter utan puls
+    /// (minuterna finns). `av` ska hålla den första och inte den andra; kortet visar det tomma fältet och den fyllda
+    /// luckan, och en markering i bastun ritas på kortet och sidan (mätaren följer den).
+    func test4PaslagLuckor() throws {
+        let d = try IdunnProv.laddaDemo()
+        let nätter: [Trends.IdunNight] = d.summaries.compactMap(\.idunNight) + d.history
+        let dagar: [MorningCard.Day] = MorningCard.days(idun: Trends.idunValues(nätter))
+        let kort: MorningCard.Day = try XCTUnwrap(dagar.last)
+        let dag: Int = kort.day.daysSince1970
+
+        let sida: PaslagSida = try XCTUnwrap(paslagSida(dag: dag, luckor: true), "stressens sida med luckor")
+        let nolla: Int = dag * 1440 - 60
+        let a: ClosedRange<Int> = (nolla + PaslagProvdag.bandetAv.lowerBound)...(nolla + PaslagProvdag.bandetAv.upperBound - 1)
+        let b: ClosedRange<Int> = (nolla + PaslagProvdag.utanPuls.lowerBound)...(nolla + PaslagProvdag.utanPuls.upperBound - 1)
+        XCTAssertTrue(sida.idag.av.contains { (r: ClosedRange<Int>) -> Bool in
+            r.lowerBound <= a.lowerBound && r.upperBound >= a.upperBound
+        }, "bandet av i 40 minuter finns i av")
+        XCTAssertFalse(sida.idag.av.contains { (r: ClosedRange<Int>) -> Bool in r.overlaps(b) },
+                       "minuter utan puls är inte bandet av")
+        XCTAssertEqual(sida.idag.av.count, 1, "bara den ena luckan")
+
+        // Värdet vid en tid: bandet av i det tomma fältet, linjär mellan punkterna i den fyllda luckan.
+        XCTAssertEqual(sida.idag.vid(minut: Double(a.lowerBound + 10)), PaslagDag.Läge.av)
+        if case .värde(let x)? = sida.idag.vid(minut: Double(b.lowerBound + 10)) {
+            XCTAssertTrue(x >= 0 && x <= 3, "värdet i den fyllda luckan ligger på skalan")
+        } else {
+            XCTFail("den fyllda luckan har ett värde")
+        }
+        XCTAssertEqual(PaslagDag.avPerioder(dayOf: [0: 1, 1: 1, 12: 1, 13: 1], start: 0, slut: 14), [2...11])
+        XCTAssertEqual(PaslagDag.avPerioder(dayOf: [0: 1, 1: 1, 10: 1], start: 0, slut: 11), [])
+        print("PROV: stress luckor: \(sida.idag.av.count) period med bandet av, \(sida.idag.punkter.count) punkter")
+
+        let tid: Date = Date(timeIntervalSince1970: Double((nolla + PaslagProvdag.bastu.lowerBound + 15) * 60))
+        try rendera(PaslagKort(dag: sida.idag).padding(.horizontal, 16).padding(.vertical, 8), namn: "paslag-kort-luckor")
+        try rendera(PaslagKort(dag: sida.idag, förvald: tid).padding(.horizontal, 16).padding(.vertical, 8),
+                    namn: "paslag-kort-markerad")
+        try fånga(NavigationStack { PaslagSkarm(sida: sida, förvald: tid) }, namn: "paslag-sida-markerad", höjd: 1_500)
+    }
 
     /// BESLUT B174. Appens väg: `PaslagRakning.sidor` räknar ur sekunder och nätter som läsarna ger (påhittade här, ingen
     /// cache), och Morgon ritas ur det den gav. Nattens väg ur ett resultat (`nattUr`) prövas på den påhittade K18-natten.

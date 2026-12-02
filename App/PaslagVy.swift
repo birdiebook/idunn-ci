@@ -37,6 +37,9 @@ struct PaslagDag: Equatable {
     let minuterPerNivå: [Int]
     /// Sekunder öster om Greenwich, för klockslagen under axeln.
     var zon: Int = 0
+    /// BESLUT B185. Perioder (Unix-minuter) på minst tio minuter i följd där bandet inte gav några poster: bandet av.
+    /// Där ritas inget; luckor där bandet satt på men värden saknas dras av linjen.
+    var av: [ClosedRange<Int>] = []
 }
 
 extension PaslagDag {
@@ -72,7 +75,77 @@ extension PaslagDag {
         }
         let tal: Paslag.DayNumbers = Paslag.dayNumbers(nights: nätter, curve: curve, day: dagnummer, rules: rules)
         return PaslagDag(dag: dag, start: start, slut: slut, punkter: punkter, sömn: sömn, pass: pass, tal: tal,
-                         minuterPerNivå: nivåer, zon: zon)
+                         minuterPerNivå: nivåer, zon: zon,
+                         av: avPerioder(dayOf: curve.dayOf, start: start, slut: slut))
+    }
+
+    /// BESLUT B185. Perioderna i `start..<slut` på minst `minst` minuter i följd utan någon post ur bandet (en minut finns
+    /// i `dayOf` när bandet gav poster den minuten, med eller utan puls; nattens minuter också).
+    static func avPerioder(dayOf: [Int: Int], start: Int, slut: Int, minst: Int = 10) -> [ClosedRange<Int>] {
+        var ut: [ClosedRange<Int>] = []
+        var från: Int? = nil
+        var m: Int = start
+        while m < slut {
+            if dayOf[m] == nil {
+                if från == nil { från = m }
+            } else if let f = från {
+                if m - f >= minst { ut.append(f...(m - 1)) }
+                från = nil
+            }
+            m += 1
+        }
+        if let f = från, slut - f >= minst { ut.append(f...(slut - 1)) }
+        return ut
+    }
+
+    /// BESLUT B185. Läget vid en tidpunkt: bandet av, eller kurvans värde (närmaste punkt, eller linjärt mellan två punkter
+    /// när tiden ligger i en fylld lucka).
+    enum Läge: Equatable {
+        case värde(Double)
+        case av
+    }
+
+    /// BESLUT B185. Om en period med bandet av rör spannet mellan två minuter (de två punkterna kan då inte bindas ihop).
+    func avMellan(_ a: Int, _ b: Int) -> Bool {
+        av.contains { (r: ClosedRange<Int>) -> Bool in r.upperBound > a && r.lowerBound < b }
+    }
+
+    /// BESLUT B185. Läget vid `tm` (Unix-minuter med bråkdel); `nil` utanför axeln eller utan punkter.
+    func vid(minut tm: Double) -> Läge? {
+        if punkter.isEmpty || tm < Double(start) || tm > Double(slut) { return nil }
+        let hel: Int = Int(tm.rounded(.down))
+        if av.contains(where: { (r: ClosedRange<Int>) -> Bool in r.contains(hel) }) { return .av }
+        guard let i = punkter.firstIndex(where: { (p: Punkt) -> Bool in Double(p.minut) >= tm }) else {
+            return .värde(punkter[punkter.count - 1].värde)
+        }
+        if i == 0 { return .värde(punkter[0].värde) }
+        let a: Punkt = punkter[i - 1]
+        let b: Punkt = punkter[i]
+        let nära: Punkt = tm - Double(a.minut) <= Double(b.minut) - tm ? a : b
+        if avMellan(a.minut, b.minut) || b.minut <= a.minut { return .värde(nära.värde) }
+        let t: Double = (tm - Double(a.minut)) / Double(b.minut - a.minut)
+        return .värde(a.värde + (b.värde - a.värde) * t)
+    }
+
+    /// BESLUT B185. Passets namn eller "sömn" när minuten ligger i ett pass eller i sömnen.
+    func ställe(minut: Int) -> String? {
+        for m in pass where minut >= m.start && minut <= m.slut { return m.namn ?? "Pass" }
+        for r in sömn where r.contains(minut) { return "sömn" }
+        return nil
+    }
+
+    /// BESLUT B185. Klockslaget (lokal tid) för en Unix-minut med bråkdel.
+    func klockslag(minut tm: Double) -> String {
+        Fmt.clock(minutes: Double(Int(tm.rounded(.down))) + Double(zon / 60))
+    }
+
+    /// BESLUT B185. Nivåns namn för ett värde: Låg, Medel eller Hög (B184).
+    static func nivånamn(_ v: Double) -> String {
+        switch Paslag.level(v) {
+        case .calm: return "Låg"
+        case .elevated: return "Medel"
+        case .high: return "Hög"
+        }
     }
 
     /// Andelen av nattens sömn i högt, som "12 %", eller "–" utan natt.
@@ -115,13 +188,80 @@ extension EnvironmentValues {
 struct PaslagKurva: View {
     let dag: PaslagDag
     var höjd: CGFloat = 120
+    /// BESLUT B185. Den markerade tiden: håll, sedan dra (`pekMarkering`, B99). `nil` utan bindning: ingen markering.
+    var markerad: Binding<Date?>? = nil
+
+    /// BESLUT B185. Kurvans ritytan: samma kanter i ritningen och i gesten.
+    static let kant: (vänster: CGFloat, höger: CGFloat) = (16, 4)
+
+    /// BESLUT B185. Den markerade tiden som läge, i Unix-minuter.
+    struct Vald: Equatable {
+        let minut: Double
+        let läge: PaslagDag.Läge
+    }
+
+    private var vald: Vald? {
+        guard let b = markerad, let m = b.wrappedValue else { return nil }
+        let tm: Double = m.timeIntervalSince1970 / 60
+        guard let l = dag.vid(minut: tm) else { return nil }
+        return Vald(minut: tm, läge: l)
+    }
 
     var body: some View {
-        Canvas { (ctx: inout GraphicsContext, size: CGSize) in
-            teckna(ctx, size)
+        let v: Vald? = vald
+        return Canvas { (ctx: inout GraphicsContext, size: CGSize) in
+            teckna(ctx, size, vald: v)
         }
         .frame(height: höjd)
+        .overlay(alignment: etikettensSida(v)) {
+            if let v = v { etikett(v) }
+        }
+        .modifier(PaslagPeka(markerad: markerad, dag: dag))
+        // BESLUT B185. Ett knäpp när markeringen kommer, inget medan fingret drar (som Natten, B99).
+        .sensoryFeedback(.impact(weight: .light), trigger: markerad?.wrappedValue != nil) { (före: Bool, nu: Bool) -> Bool in
+            nu && !före
+        }
         .accessibilityHidden(true)
+    }
+
+    /// BESLUT B185. Talet står uppe till vänster, och till höger när tiden ligger i dygnets vänstra del.
+    private func etikettensSida(_ v: Vald?) -> Alignment {
+        guard let v = v, dag.slut > dag.start else { return .topLeading }
+        return (v.minut - Double(dag.start)) / Double(dag.slut - dag.start) < 0.4 ? .topTrailing : .topLeading
+    }
+
+    /// BESLUT B185. Talet i hörnet: värdet med en decimal och nivån, och under det klockslaget med passets namn eller sömn.
+    private func etikett(_ v: Vald) -> some View {
+        let tal: String
+        let nivå: String
+        let färgen: Color
+        switch v.läge {
+        case .värde(let x):
+            tal = Fmt.num(x, 1)
+            nivå = PaslagDag.nivånamn(x)
+            färgen = PaslagKurva.färg(x)
+        case .av:
+            tal = "–"
+            nivå = "bandet av"
+            färgen = Tema.faint
+        }
+        let ställe: String = dag.ställe(minut: Int(v.minut.rounded(.down))).map { (s: String) -> String in " · " + s } ?? ""
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(tal)
+                    .font(.system(size: 26, weight: .semibold))
+                    .monospacedDigit()
+                Text(nivå)
+                    .font(.system(size: 13, weight: .medium))
+            }
+            .foregroundStyle(färgen)
+            Text(dag.klockslag(minut: v.minut) + ställe)
+                .font(.system(size: 11, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(Tema.dim)
+        }
+        .padding(.horizontal, 16)
+        .allowsHitTesting(false)
     }
 
     /// BESLUT B181 · BESLUT B182. Graderade färger efter värdet, som Whoops kurva: blått vid 0, grönt mitt i, gult och
@@ -152,11 +292,11 @@ struct PaslagKurva: View {
         })
     }
 
-    private func teckna(_ ctx: GraphicsContext, _ size: CGSize) {
+    private func teckna(_ ctx: GraphicsContext, _ size: CGSize, vald: Vald?) {
         let W: CGFloat = size.width
         let H: CGFloat = size.height
-        let pl: CGFloat = 16
-        let pr: CGFloat = 4
+        let pl: CGFloat = Self.kant.vänster
+        let pr: CGFloat = Self.kant.höger
         let pt: CGFloat = 20
         let pb: CGFloat = 18
         let iw: CGFloat = W - pl - pr
@@ -200,7 +340,16 @@ struct PaslagKurva: View {
             ctx.fill(Path(rect), with: .color(Tema.text.opacity(0.07)))
         }
 
-        // Kurvan: en lodrät gradient efter värdet (B181), och glapp bryter linjen.
+        // BESLUT B185. Bandet av: ett tomt fält, bara en mycket svag ton.
+        for r in dag.av {
+            let a: CGFloat = xv(Double(r.lowerBound))
+            let b: CGFloat = xv(Double(r.upperBound + 1))
+            if b <= a { continue }
+            let tomt: CGRect = CGRect(x: a, y: yv(3), width: b - a, height: yv(0) - yv(3))
+            ctx.fill(Path(tomt), with: .color(Tema.text.opacity(0.04)))
+        }
+
+        // Kurvan: en lodrät gradient efter värdet (B181); bara bandet av bryter linjen (B185).
         let p: [PaslagDag.Punkt] = dag.punkter
         let skugga: GraphicsContext.Shading = .linearGradient(Self.gradient, startPoint: CGPoint(x: 0, y: yv(0)),
                                                                endPoint: CGPoint(x: 0, y: yv(3)))
@@ -216,7 +365,7 @@ struct PaslagKurva: View {
             var förra: CGPoint? = nil
             for i in 0..<p.count {
                 let pt2: CGPoint = CGPoint(x: xv(Double(p[i].minut)), y: yv(p[i].värde))
-                let bryt: Bool = i == 0 || p[i].minut - p[i - 1].minut > 5
+                let bryt: Bool = i == 0 || dag.avMellan(p[i - 1].minut, p[i].minut)
                 if bryt {
                     if let f = förra {
                         yta.addLine(to: CGPoint(x: f.x, y: yv(0)))
@@ -303,6 +452,35 @@ struct PaslagKurva: View {
                 : (x - halv < 0 ? (CGPoint(x: 0, y: H - 7), .leading) : (CGPoint(x: x, y: H - 7), .center))
             ctx.etikett(Fmt.clock(minutes: Double(m + förskjutning)), punkt, storlek: 9, färg: Tema.faint, ankare: ankare)
         }
+
+        // BESLUT B185. Den markerade tiden: ett streckat lodstreck och, där bandet är på, en prick på kurvan (som Natten, B98).
+        if let v = vald {
+            let px: CGFloat = xv(v.minut)
+            var lod: Path = Path()
+            lod.move(to: CGPoint(x: px, y: 8))
+            lod.addLine(to: CGPoint(x: px, y: yv(0)))
+            ctx.stroke(lod, with: .color(Color.white.opacity(0.75)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            if case .värde(let x) = v.läge {
+                let punkt: Path = Path(ellipseIn: CGRect(x: px - 6, y: yv(x) - 6, width: 12, height: 12))
+                ctx.fill(punkt, with: .color(Self.färg(x)))
+                ctx.stroke(punkt, with: .color(Tema.bg), lineWidth: 2)
+            }
+        }
+    }
+}
+
+/// BESLUT B185. Gesten på kurvan: håll, sedan dra (`pekMarkering`, B99), med kurvans kanter. Utan bindning ingen gest.
+private struct PaslagPeka: ViewModifier {
+    let markerad: Binding<Date?>?
+    let dag: PaslagDag
+
+    func body(content: Content) -> some View {
+        if let b = markerad {
+            content.pekMarkering(b, från: Double(dag.start) * 60, till: Double(dag.slut) * 60,
+                                 vänster: PaslagKurva.kant.vänster, höger: PaslagKurva.kant.höger)
+        } else {
+            content
+        }
     }
 }
 
@@ -311,6 +489,13 @@ struct PaslagKurva: View {
 /// Kortet: rubrik, kurvan och dygnets tre tal.
 struct PaslagKort: View {
     let dag: PaslagDag
+    /// BESLUT B185. Den markerade tiden på kortet; `förvald` är bara för provet.
+    @State private var markerad: Date?
+
+    init(dag: PaslagDag, förvald: Date? = nil) {
+        self.dag = dag
+        _markerad = State(initialValue: förvald)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -318,7 +503,7 @@ struct PaslagKort: View {
                 Kortrubrik(text: "Stress")
                 Text("›").foregroundStyle(Tema.faint)
             }
-            PaslagKurva(dag: dag, höjd: 160)
+            PaslagKurva(dag: dag, höjd: 160, markerad: $markerad)
             HStack(alignment: .top, spacing: 8) {
                 PaslagTal(namn: "Hög stress utanför pass", värde: Fmt.hm(minutes: Double(dag.tal.highOutsideSessions)))
                 PaslagTal(namn: "I pass", värde: Fmt.hm(minutes: Double(dag.tal.highInSessions)))
@@ -358,6 +543,13 @@ struct PaslagTal: View {
 /// Sidan: dygnet i detalj, nivåerna med tid och dygnen bakåt.
 struct PaslagSkarm: View {
     let sida: PaslagSida
+    /// BESLUT B185. Den markerade tiden: mätaren följer den medan fingret håller; `förvald` är bara för provet.
+    @State private var markerad: Date?
+
+    init(sida: PaslagSida, förvald: Date? = nil) {
+        self.sida = sida
+        _markerad = State(initialValue: förvald)
+    }
 
     private var dag: PaslagDag { sida.idag }
 
@@ -372,6 +564,21 @@ struct PaslagSkarm: View {
 
     private var dygn: [PaslagDag] { sida.bakåt + [sida.idag] }
 
+    /// BESLUT B185. Mätaren visar den markerade tiden medan fingret håller, annars det senaste värdet (nu).
+    private var matarvärde: (värde: Double, klockslag: String, av: Bool)? {
+        if let m = markerad {
+            let tm: Double = m.timeIntervalSince1970 / 60
+            if let l = dag.vid(minut: tm) {
+                switch l {
+                case .värde(let x): return (värde: x, klockslag: dag.klockslag(minut: tm), av: false)
+                case .av: return (värde: 0, klockslag: dag.klockslag(minut: tm), av: true)
+                }
+            }
+        }
+        guard let nu = dag.punkter.last else { return nil }
+        return (värde: nu.värde, klockslag: Fmt.clock(minutes: Double(nu.minut + dag.zon / 60)), av: false)
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -384,11 +591,11 @@ struct PaslagSkarm: View {
                         .foregroundStyle(Tema.dim)
                 }
                 .padding(.horizontal, 2)
-                if let nu = dag.punkter.last {
-                    PaslagMatare(värde: nu.värde, klockslag: Fmt.clock(minutes: Double(nu.minut + dag.zon / 60)))
+                if let m = matarvärde {
+                    PaslagMatare(värde: m.värde, klockslag: m.klockslag, bandetAv: m.av)
                         .kort()
                 }
-                PaslagKurva(dag: dag, höjd: 240)
+                PaslagKurva(dag: dag, höjd: 240, markerad: $markerad)
                     .kort()
                 HStack(alignment: .top, spacing: 8) {
                     PaslagTal(namn: "Hög stress utanför pass", värde: Fmt.hm(minutes: Double(dag.tal.highOutsideSessions)),
@@ -472,6 +679,8 @@ struct PaslagMatare: View {
     let värde: Double
     let klockslag: String
     var storlek: CGFloat = 220
+    /// BESLUT B185. En markerad tid där bandet var av: inget tal och ingen markör.
+    var bandetAv: Bool = false
 
     /// Bågen börjar nere till vänster (150° från klockan tre, medsols) och går 240° till nere till höger.
     private static let start: Double = 150
@@ -519,14 +728,15 @@ struct PaslagMatare: View {
                 }
                 .frame(width: storlek, height: storlek)
                 .rotationEffect(.radians(vinkel))
+                .opacity(bandetAv ? 0 : 1)
                 VStack(spacing: 2) {
-                    Text(Fmt.num(v, 1))
+                    Text(bandetAv ? "–" : Fmt.num(v, 1))
                         .font(Tema.mono(54, .bold))
-                        .foregroundStyle(Tema.text)
-                    Text(nivå.uppercased())
+                        .foregroundStyle(bandetAv ? Tema.faint : Tema.text)
+                    Text(bandetAv ? "BANDET AV" : nivå.uppercased())
                         .font(.system(size: 14, weight: .bold))
                         .tracking(1.6)
-                        .foregroundStyle(PaslagKurva.färg(v))
+                        .foregroundStyle(bandetAv ? Tema.faint : PaslagKurva.färg(v))
                     Text(klockslag)
                         .font(Tema.mono(12, .regular))
                         .foregroundStyle(Tema.dim)
@@ -547,6 +757,7 @@ struct PaslagMatare: View {
         .padding(.bottom, -storlek * 0.08)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Stress just nu")
-        .accessibilityValue(Fmt.num(v, 1) + ", " + nivå.lowercased() + ", " + klockslag)
+        .accessibilityValue(bandetAv ? "bandet av, " + klockslag
+                            : Fmt.num(v, 1) + ", " + nivå.lowercased() + ", " + klockslag)
     }
 }
