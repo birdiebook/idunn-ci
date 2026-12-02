@@ -22,6 +22,8 @@ struct PaslagDag: Equatable {
         let start: Int
         let slut: Int
         let namn: String?
+        /// BESLUT B174. Passlistans symbol för typen (`PassFormat.symbol`), som ritas när namnet inte ryms.
+        var symbol: String? = nil
     }
 
     let dag: WakeDay
@@ -208,7 +210,8 @@ struct PaslagKurva: View {
             }
         }
 
-        // Passen: ett streck över hela passet överst, med namnet ovanför, eller första bokstaven när namnet inte får plats.
+        // Passen: ett streck över hela passet överst, med namnet ovanför; ryms det inte ritas passlistans symbol för typen
+        // (första bokstaven när passet saknar symbol).
         var fri: CGFloat = 0
         for m in dag.pass.sorted(by: { (a: PaslagDag.Passmärke, b: PaslagDag.Passmärke) -> Bool in a.start < b.start }) {
             if m.slut < dag.start || m.start > dag.slut { continue }
@@ -216,17 +219,41 @@ struct PaslagKurva: View {
             let b: CGFloat = xv(Double(m.slut + 1))
             let rect: CGRect = CGRect(x: a, y: 12, width: max(3, b - a), height: 3)
             ctx.fill(Path(roundedRect: rect, cornerRadius: 1.5), with: .color(Tema.text))
-            if let namn = m.namn, !namn.isEmpty {
-                let kandidater: [String] = [namn, String(namn.prefix(1))]
-                for text in kandidater {
-                    let w: CGFloat = CGFloat(text.count) * 5.5
-                    let mitt: CGFloat = min(max((a + b) / 2, pl + w / 2), W - pr - w / 2)
-                    let vänster: CGFloat = mitt - w / 2
-                    if vänster >= fri + 2 {
-                        ctx.etikett(text, CGPoint(x: mitt, y: 5), storlek: 9, färg: Tema.dim)
-                        fri = vänster + w
-                        break
-                    }
+            let namn: String = m.namn ?? ""
+            var ritat: Bool = false
+            if !namn.isEmpty {
+                let w: CGFloat = CGFloat(namn.count) * 5.5
+                let mitt: CGFloat = min(max((a + b) / 2, pl + w / 2), W - pr - w / 2)
+                let vänster: CGFloat = mitt - w / 2
+                if vänster >= fri + 2 {
+                    ctx.etikett(namn, CGPoint(x: mitt, y: 5), storlek: 9, färg: Tema.dim)
+                    fri = vänster + w
+                    ritat = true
+                }
+            }
+            if ritat { continue }
+            if let sym = m.symbol, !sym.isEmpty {
+                let w: CGFloat = 10
+                let mitt: CGFloat = min(max((a + b) / 2, pl + w / 2), W - pr - w / 2)
+                let vänster: CGFloat = mitt - w / 2
+                if vänster >= fri + 2 {
+                    var bild: GraphicsContext.ResolvedImage = ctx.resolve(Image(systemName: sym))
+                    bild.shading = .color(Tema.dim)
+                    let sida: CGFloat = max(bild.size.width, bild.size.height, 1)
+                    let faktor: CGFloat = w / sida
+                    let bw: CGFloat = bild.size.width * faktor
+                    let bh: CGFloat = bild.size.height * faktor
+                    ctx.draw(bild, in: CGRect(x: mitt - bw / 2, y: 5 - bh / 2, width: bw, height: bh))
+                    fri = vänster + w
+                }
+            } else if !namn.isEmpty {
+                let text: String = String(namn.prefix(1))
+                let w: CGFloat = 5.5
+                let mitt: CGFloat = min(max((a + b) / 2, pl + w / 2), W - pr - w / 2)
+                let vänster: CGFloat = mitt - w / 2
+                if vänster >= fri + 2 {
+                    ctx.etikett(text, CGPoint(x: mitt, y: 5), storlek: 9, färg: Tema.dim)
+                    fri = vänster + w
                 }
             }
         }
@@ -343,7 +370,6 @@ struct PaslagSkarm: View {
             .padding(.bottom, 24)
         }
         .background(Tema.bg)
-        .navigationBarTitleDisplayMode(.inline)
         .navigationBarTitleDisplayMode(.inline)
     }
 

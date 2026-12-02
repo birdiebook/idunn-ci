@@ -11,6 +11,7 @@ import SwiftUI
 import UIKit
 import DemoData
 import Night
+import Pass
 import Paslag
 @testable import Idunn
 
@@ -160,11 +161,14 @@ private func paslagSida(dag: Int) -> PaslagSida? {
         var märken: [PaslagDag.Passmärke] = []
         if d == dag {
             märken.append(PaslagDag.Passmärke(start: nolla + PaslagProvdag.bastu.lowerBound,
-                                              slut: nolla + PaslagProvdag.bastu.upperBound, namn: "Bastu"))
+                                              slut: nolla + PaslagProvdag.bastu.upperBound, namn: "Bastu",
+                                              symbol: PassFormat.symbol(PassKind.bastu)))
             märken.append(PaslagDag.Passmärke(start: nolla + PaslagProvdag.promenad.lowerBound,
-                                              slut: nolla + PaslagProvdag.promenad.upperBound, namn: "Promenad"))
+                                              slut: nolla + PaslagProvdag.promenad.upperBound, namn: "Promenad",
+                                              symbol: PassFormat.symbol(PassKind.promenad)))
         } else if d % 4 == 1 {
-            märken.append(PaslagDag.Passmärke(start: nolla + 17 * 60, slut: nolla + 17 * 60 + 29, namn: "Bastu"))
+            märken.append(PaslagDag.Passmärke(start: nolla + 17 * 60, slut: nolla + 17 * 60 + 29, namn: "Bastu",
+                                              symbol: PassFormat.symbol(PassKind.bastu)))
         }
         return PaslagDag.ur(curve: kurva, dag: WakeDay(daysSince1970: d), start: start,
                             slut: nolla + (d == dag ? PaslagProvdag.slut : 1380), sömn: [start...(start + 480)],
@@ -177,6 +181,63 @@ private func paslagSida(dag: Int) -> PaslagSida? {
         if let x = dygn(d) { bakåt.append(x) }
     }
     return PaslagSida(idag: idag, bakåt: bakåt)
+}
+
+
+// MARK: Appens väg (BESLUT B174, B52-mönstret)
+
+/// Bandets sekunder för `[från, till)` (Unix-sekunder, hela minuter) ur samma påhittade dygn som `paslagSida`, i stället
+/// för ur dygnsfilerna: en minut är 60 sekunder med en jämn puls och en arm som växlar ±rörelse/2 i x, så att |Δg| blir
+/// minutens rörelse. Hudens temperatur stiger fyra grader i bastun (knuten K3 ser den). Som `PaslagRakning.läsSekunder`.
+private func paslagSekunder(från: Int, till: Int, zon: Int, provdag: Int) -> [PassSuggestions.Second] {
+    var rnd: PaslagSlump = PaslagSlump(seed: UInt64(truncatingIfNeeded: från) &+ 99)
+    var ut: [PassSuggestions.Second] = []
+    var puls: Double = 65.0
+    var m: Int = från / 60
+    while m < till / 60 {
+        let d: Int = PaslagRakning.golv(m * 60 + zon, 86400)
+        let t: Int = m - (d * 86400 - zon) / 60
+        var rörelse: Double = 0.005
+        var mål: Double = 52.0
+        var hud: Double = 33.0
+        if t >= 420 && t < 1380 {
+            let v: (movement: Double, target: Double) = paslagVardag(t, &rnd)
+            rörelse = v.movement
+            mål = v.target
+            if d == provdag {
+                if PaslagProvdag.bastu.contains(t) {
+                    rörelse = 0.006
+                    mål = 110.0
+                    hud = 37.5
+                } else if PaslagProvdag.promenad.contains(t) {
+                    rörelse = 0.15 + rnd.gauss(0, 0.02)
+                    mål = 92.0
+                } else if PaslagProvdag.stillaHögt.contains(t) {
+                    rörelse = 0.008
+                    mål = 90.0
+                } else if PaslagProvdag.kväll.contains(t) {
+                    rörelse = 0.006
+                    mål = 80.0
+                }
+            } else if d % 4 == 1 && t >= 17 * 60 && t < 17 * 60 + 30 {
+                rörelse = 0.006
+                mål = 110.0
+                hud = 37.5
+            } else if d % 5 == 2 && t >= 20 * 60 && t < 20 * 60 + 30 {
+                rörelse = 0.006
+                mål = 92.0
+            }
+        }
+        puls += (mål - puls) * 0.4
+        let slag: Int = Int((puls + rnd.gauss(0, 1.5)).rounded())
+        let amp: Double = max(0, rörelse) / 2
+        for s in 0..<60 {
+            let x: Double = s % 2 == 0 ? amp : -amp
+            ut.append(PassSuggestions.Second(time: m * 60 + s, pulse: slag, x: x, y: 0, z: 1, skinTemperature: hud))
+        }
+        m += 1
+    }
+    return ut
 }
 
 // MARK: Provet
@@ -216,6 +277,68 @@ final class IdunnProvPaslag: XCTestCase {
                     namn: "paslag-morgon")
         try fånga(NavigationStack { PaslagSkarm(sida: sida) }, namn: "paslag-sida", höjd: 1_500)
         try rendera(MorningCardStack(card: kort, summary: senaste, bundle: paket), namn: "paslag-morgon-utan")
+    }
+
+
+    /// BESLUT B174. Appens väg: `PaslagRakning.sidor` räknar ur sekunder och nätter som läsarna ger (påhittade här, ingen
+    /// cache), och Morgon ritas ur det den gav. Nattens väg ur ett resultat (`nattUr`) prövas på den påhittade K18-natten.
+    func test2PaslagVag() throws {
+        let d = try IdunnProv.laddaDemo()
+        let nätter: [Trends.IdunNight] = d.summaries.compactMap(\.idunNight) + d.history
+        let dagar: [MorningCard.Day] = MorningCard.days(idun: Trends.idunValues(nätter))
+        let kort: MorningCard.Day = try XCTUnwrap(dagar.last)
+        let dag: WakeDay = kort.day
+        let senaste: NightSummary = try XCTUnwrap(MorningCardView.nights(d.summaries)[dag])
+        let paket: NightLoader.CurveBundle? = d.bundles[dag]
+
+        // Nattens väg ur ett resultat: fönster ur slagen och stadierna.
+        let natt: PaslagNattCache = try XCTUnwrap(PaslagRakning.nattUr(result: d.latestK18), "fönster ur den påhittade natten")
+        XCTAssertTrue(natt.off > natt.on, "sömnperioden")
+        XCTAssertTrue(natt.fönster.count > 50, "fönster om fem minuter över natten")
+        XCTAssertTrue(natt.fönster.contains { (w: PaslagFönsterCache) -> Bool in w.puls != nil && w.lnR != nil }, "puls och HRV")
+
+        let zon: Int = 3600
+        let nu: Date = Date(timeIntervalSince1970: Double(dag.daysSince1970 * 86400 - zon + 23 * 3600))
+        let nolla: Int = dag.daysSince1970 * 86400 - zon
+        let passen: [Pass] = [
+            Pass(start: Date(timeIntervalSince1970: Double(nolla + PaslagProvdag.bastu.lowerBound * 60)),
+                 stop: Date(timeIntervalSince1970: Double(nolla + (PaslagProvdag.bastu.upperBound + 1) * 60)),
+                 kind: PassKind.bastu),
+            Pass(start: Date(timeIntervalSince1970: Double(nolla + PaslagProvdag.promenad.lowerBound * 60)),
+                 stop: Date(timeIntervalSince1970: Double(nolla + (PaslagProvdag.promenad.upperBound + 1) * 60)),
+                 kind: PassKind.promenad),
+        ]
+        var rnd: PaslagSlump = PaslagSlump(seed: 7)
+        let sidor: [WakeDay: PaslagSida] = PaslagRakning.sidor(
+            summaries: d.summaries, passen: passen, now: nu,
+            utcOffset: { (_: Int) -> Int in zon }, mapp: nil,
+            läsSekunder: { (a: Date, b: Date) -> [PassSuggestions.Second] in
+                paslagSekunder(från: Int(a.timeIntervalSince1970), till: Int(b.timeIntervalSince1970), zon: zon,
+                               provdag: dag.daysSince1970)
+            },
+            läsNatt: { (s: NightSummary, _: Date) -> PaslagNattCache? in
+                guard let wd = s.wakeDay else { return nil }
+                let dag0: Int = wd.daysSince1970 * 1440 - 60
+                let on: Int = (dag0 - 60) * 60
+                let n: Paslag.Night = paslagNatt(day: wd.daysSince1970, on: on, off: on + 8 * 3600, &rnd)
+                let f: [PaslagFönsterCache] = n.windows.map { (w: Paslag.Window) -> PaslagFönsterCache in
+                    PaslagFönsterCache(start: w.start, puls: w.pulse, lnR: w.lnR, stadium: w.stage, vaken: w.awake,
+                                       halva: w.half)
+                }
+                return PaslagNattCache(on: n.on, off: n.off, fönster: f)
+            },
+            tidszon: TimeZone(secondsFromGMT: zon) ?? TimeZone.current)
+
+        let sida: PaslagSida = try XCTUnwrap(sidor[dag], "påslagets sida för morgonen")
+        XCTAssertTrue(sida.idag.punkter.count > 100, "kurvan har punkter")
+        XCTAssertFalse(sida.bakåt.isEmpty, "dygn bakåt")
+        XCTAssertTrue(sida.idag.pass.contains { (m: PaslagDag.Passmärke) -> Bool in m.namn == "Bastu" && m.symbol != nil },
+                      "det sparade passet står med namn och symbol")
+        print("PROV: påslag appens väg \(sida.idag.punkter.count) punkter, \(sida.bakåt.count) dygn bakåt, högt utanför pass "
+              + "\(sida.idag.tal.highOutsideSessions) min, i pass \(sida.idag.tal.highInSessions) min, ur påhittade dygn")
+
+        try rendera(MorningCardStack(card: kort, summary: senaste, bundle: paket).environment(\.paslag, sidor),
+                    namn: "vag-paslag")
     }
 
     // MARK: Ritverktygen (som IdunnProvH23)

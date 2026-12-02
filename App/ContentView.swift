@@ -22,6 +22,8 @@ struct ContentView: View {
     @ObservedObject private var påminnelse = Läggdagspåminnelse.shared
     /// BESLUT B130. Dagboken: morgonens fråga över hela appen, och kvällens blad.
     @ObservedObject private var dagbok = DagbokModell.shared
+    /// BESLUT B174. Påslagets sidor per morgon, räknade utanför huvudtråden; Morgon ritar kortet ur dem (B173).
+    @ObservedObject private var paslagModell = PaslagModell.shared
 
     /// BESLUT B130. Uppvakningsdagen morgonens fråga gäller, eller `nil` när den inte visas.
     private var morgonfråga: Int? {
@@ -44,6 +46,7 @@ struct ContentView: View {
     var body: some View {
         TabView(selection: $flik) {
             MorningCardView()
+                .environment(\.paslag, paslagModell.sidor)
                 .tabItem { Label("Morgon", systemImage: "sunrise") }
                 .tag(0)
             PassView()
@@ -100,6 +103,8 @@ struct ContentView: View {
             PassController.shared.fillFromHistory()
             // BESLUT B121. Förslagen letas om ur samma historik.
             PassController.shared.hittaFörslag()
+            // BESLUT B174. Påslaget räknas om ur samma historik (och vid start, ur `initial`).
+            PaslagModell.shared.räkna(summaries: recorder.summaries, passen: PassController.shared.saved)
             // BESLUT B127. Modellerna har nätterna: coachen får skicka dem med huvudtalen.
             CoachModell.shared.vyernaMatade()
         }
@@ -109,7 +114,13 @@ struct ContentView: View {
                 PassController.shared.fillFromHistory()
                 // BESLUT B121. Ny historik kan ge nya förslag.
                 PassController.shared.hittaFörslag()
+                // BESLUT B174. Och påslaget.
+                PaslagModell.shared.räkna(summaries: recorder.summaries, passen: PassController.shared.saved)
             }
+        }
+        // BESLUT B174. Ett nytt, ändrat eller borttaget pass ändrar påslagets märkning och historik.
+        .onReceive(PassController.shared.$saved) { (p: [Pass]) -> Void in
+            PaslagModell.shared.räkna(summaries: recorder.summaries, passen: p)
         }
         // BESLUT B110 · METOD M62. Mätningarna av VO2 max räknas om ur de sparade passen när de ändras.
         .onReceive(PassController.shared.$saved) { (pass: [Pass]) -> Void in
