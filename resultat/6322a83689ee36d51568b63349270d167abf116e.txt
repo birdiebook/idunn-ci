@@ -1,0 +1,20 @@
+6322a83689ee36d51568b63349270d167abf116e spegel 2026-12-02T16:16:48Z run 46923576589
+== swift-release
+GRÖNT: 1141 test, 0 fel, 42 s i testerna, bygget 80 s
+Långsammast (av 1141):
+      3.1 s  DemoDataTests.testIdunnsHudtempLiggerUnderWhoopsOchSaknasPåNätterUnderMinstaTäckning
+      1.4 s  NightSoundTests.testNattenLäserSittLjudNärDenRäknasOchSammanfattningenBärDet
+      1.2 s  K18DaysTests.testEnAnnanNattIFilernaPåverkarInteDennaNatt
+      1.1 s  SleepEditTests.testComputeDueRäknarDenÄndradeNattenOchÅterställer
+      1.1 s  K18DaysTests.testNattenUrArkivenÄrSammaNattSomUrDygnsfilerna
+      1.1 s  K18InspelningarTests.testEnSekundIBådeInspelningOchDygnRäknasEnGång
+      1.1 s  K18DaysTests.testEttNyttByggeRäknarOmEnNattUrArkivetMedDetNyaRäknesättet
+      1.1 s  NattvalVaktTests.testEnNattUtanDygnetEfterSaknarInteLager
+      1.0 s  K18DaysTests.testEttDygnSomArkivOchEttSomRådygnGerSammaNatt
+      0.9 s  NightSoundTests.testAnalysenLämnarSammanfattningenFörExportenTillAppen
+      0.7 s  PahittatBandTests.testHämtningDagenEfterFinnsMedNärNattenSattSig
+      0.7 s  K18DaysTests.testReservzonenGällerBaraNärSidofilerSaknas
+      0.7 s  PahittatBandTests.testEnHelNattHämtasPåMorgonenOchBlirSammaNattSomFacit
+      0.7 s  NattvalVaktTests.testEnK18NattVarsFilerInteGårAttLäsaSaknarLager
+      0.7 s  NattvalVaktTests.testEnNattMedK18GerLagerOchVäljsFöreInspelningen
+
