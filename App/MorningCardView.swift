@@ -944,7 +944,6 @@ struct MorningCardStack: View {
             .kort()
         }
         .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Sömn och återhämtning, veckan")
         .accessibilityValue(Self.veckotext(dagar: dagar, sömn: sömn, återhämtning: återhämtning))
     }

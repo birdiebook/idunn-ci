@@ -243,7 +243,7 @@ struct Linjepar: View {
         let ih: CGFloat = H - pt - pb
         let n: Int = max(a.värden.count, b.värden.count)
         guard n > 0, iw > 0, ih > 0 else { return }
-        var lo: Double
+        let lo: Double
         var hi: Double
         if let ax = axel {
             lo = ax.lo
