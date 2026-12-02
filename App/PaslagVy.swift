@@ -161,13 +161,22 @@ struct PaslagKurva: View {
             ctx.etikett("\(v)", CGPoint(x: pl - 5, y: yv(Double(v))), storlek: 9, färg: Tema.faint, ankare: .trailing)
         }
 
-        // Sömnen: en tonad yta i botten.
+        // Sömnen: en tonad kolumn över hela höjden.
         for r in dag.sömn {
             let a: CGFloat = xv(Double(r.lowerBound))
             let b: CGFloat = xv(Double(r.upperBound))
             if b <= a { continue }
-            let rect: CGRect = CGRect(x: a, y: yv(0) - 10, width: b - a, height: 10)
-            ctx.fill(Path(rect), with: .color(Tema.light.opacity(0.18)))
+            let rect: CGRect = CGRect(x: a, y: yv(3), width: b - a, height: yv(0) - yv(3))
+            ctx.fill(Path(rect), with: .color(Tema.light.opacity(0.10)))
+        }
+
+        // Passen: en tonad kolumn över hela passets längd (som sömnen), under kurvan.
+        for m in dag.pass {
+            if m.slut < dag.start || m.start > dag.slut { continue }
+            let a: CGFloat = xv(Double(m.start))
+            let b: CGFloat = xv(Double(m.slut + 1))
+            let rect: CGRect = CGRect(x: a, y: yv(3), width: max(2, b - a), height: yv(0) - yv(3))
+            ctx.fill(Path(rect), with: .color(Tema.text.opacity(0.07)))
         }
 
         // Kurvan: varje bit färgas efter nivån, och glapp bryter linjen.
@@ -199,21 +208,25 @@ struct PaslagKurva: View {
             }
         }
 
-        // Passen: korta streck överst, med namnet ovanför när det får plats.
+        // Passen: ett streck över hela passet överst, med namnet ovanför, eller första bokstaven när namnet inte får plats.
         var fri: CGFloat = 0
         for m in dag.pass.sorted(by: { (a: PaslagDag.Passmärke, b: PaslagDag.Passmärke) -> Bool in a.start < b.start }) {
             if m.slut < dag.start || m.start > dag.slut { continue }
             let a: CGFloat = xv(Double(m.start))
-            let b: CGFloat = xv(Double(m.slut))
+            let b: CGFloat = xv(Double(m.slut + 1))
             let rect: CGRect = CGRect(x: a, y: 12, width: max(3, b - a), height: 3)
             ctx.fill(Path(roundedRect: rect, cornerRadius: 1.5), with: .color(Tema.text))
-            if let namn = m.namn {
-                let w: CGFloat = CGFloat(namn.count) * 5.5
-                let mitt: CGFloat = min(max((a + b) / 2, pl + w / 2), W - pr - w / 2)
-                let vänster: CGFloat = mitt - w / 2
-                if vänster >= fri + 2 {
-                    ctx.etikett(namn, CGPoint(x: mitt, y: 5), storlek: 9, färg: Tema.dim)
-                    fri = vänster + w
+            if let namn = m.namn, !namn.isEmpty {
+                let kandidater: [String] = [namn, String(namn.prefix(1))]
+                for text in kandidater {
+                    let w: CGFloat = CGFloat(text.count) * 5.5
+                    let mitt: CGFloat = min(max((a + b) / 2, pl + w / 2), W - pr - w / 2)
+                    let vänster: CGFloat = mitt - w / 2
+                    if vänster >= fri + 2 {
+                        ctx.etikett(text, CGPoint(x: mitt, y: 5), storlek: 9, färg: Tema.dim)
+                        fri = vänster + w
+                        break
+                    }
                 }
             }
         }
@@ -330,7 +343,7 @@ struct PaslagSkarm: View {
             .padding(.bottom, 24)
         }
         .background(Tema.bg)
-        .navigationTitle(Fmt.weekday(dag.dag) + " " + Fmt.dayMonth(dag.dag))
+        .navigationBarTitleDisplayMode(.inline)
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -369,11 +382,11 @@ struct PaslagSkarm: View {
         }.max() ?? 0
         return VStack(alignment: .leading, spacing: 8) {
             Kortrubrik(text: "Dygnen bakåt")
-            StapelDiagram(delar: delar, färger: [Tema.red, Tema.red.opacity(0.45)], etiketter: etiketter,
+            StapelDiagram(delar: delar, färger: [Tema.pulse, Tema.pulse.opacity(0.45)], etiketter: etiketter,
                           ymax: max(30, störst * 1.1), höjd: 130)
             HStack(spacing: 12) {
-                Tecken(färg: Tema.red, text: "högt utanför pass")
-                Tecken(färg: Tema.red.opacity(0.45), text: "högt i pass")
+                Tecken(färg: Tema.pulse, text: "högt utanför pass")
+                Tecken(färg: Tema.pulse.opacity(0.45), text: "högt i pass")
             }
             .font(.system(size: 10))
             .foregroundStyle(Tema.dim)
