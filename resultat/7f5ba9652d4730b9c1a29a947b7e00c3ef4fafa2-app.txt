@@ -1,0 +1,3 @@
+7f5ba9652d4730b9c1a29a947b7e00c3ef4fafa2 spegel 2026-12-02T15:12:59Z run 46910695858
+== app (xcodebuild build-for-testing, simulator)
+GRÖNT: appen och provet kompilerar
