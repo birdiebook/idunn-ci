@@ -48,6 +48,9 @@ targets:
       # BESLUT B130. Dagboken: kvällens taggar och morgonens skattning.
       - package: IdunnKit
         product: Journal
+      # BESLUT B173. Påslaget: dygnets kurva 0–3.
+      - package: IdunnKit
+        product: Paslag
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: se.birdiebook.idun
@@ -127,6 +130,9 @@ targets:
       # BESLUT B130. Dagboken: kvällens taggar och morgonens skattning.
       - package: IdunnKit
         product: Journal
+      # BESLUT B173. Påslaget: dygnets kurva 0–3.
+      - package: IdunnKit
+        product: Paslag
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: se.birdiebook.idun.prov

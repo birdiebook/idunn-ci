@@ -551,6 +551,7 @@ struct MorningCardStack: View {
     /// BESLUT B136. Dagens sida innan natten finns: ringarna och raderna står tomma, och ett kort säger vad som pågår.
     var läge: Morgonläge? = nil
     @Environment(\.öppnaVäcktid) private var öppnaVäcktid
+    @Environment(\.paslag) private var paslag
 
     /// BESLUT B65. Huvudtalen med morgonens sömnbehov (Behov, Ikväll och veckans fråga).
     private var h: Huvudtal { huvudtal.för(card.day) }
@@ -596,6 +597,16 @@ struct MorningCardStack: View {
                 .padding(.vertical, 8)
             } else {
                 Color.clear.frame(height: 12)
+            }
+            // BESLUT B173. Påslaget: dygnets kurva, bara när den finns (B65).
+            if let p = paslag[card.day] {
+                NavigationLink {
+                    PaslagSkarm(sida: p)
+                } label: {
+                    PaslagKort(dag: p.idag)
+                }
+                .buttonStyle(.plain)
+                .padding(.bottom, 12)
             }
             if läge == nil, h.bedtime != nil {
                 ikväll.padding(.bottom, 12)
