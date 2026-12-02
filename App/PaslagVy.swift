@@ -364,8 +364,8 @@ struct PaslagSkarm: View {
     private var nivåer: [(namn: String, gräns: String, färg: Color, minuter: Int)] {
         let m: [Int] = dag.minuterPerNivå.count == 3 ? dag.minuterPerNivå : [0, 0, 0]
         return [
-            (namn: "Lugnt", gräns: "under 1", färg: PaslagKurva.färg(0.5), minuter: m[0]),
-            (namn: "Förhöjd", gräns: "1–2", färg: PaslagKurva.färg(1.5), minuter: m[1]),
+            (namn: "Låg", gräns: "under 1", färg: PaslagKurva.färg(0.5), minuter: m[0]),
+            (namn: "Medel", gräns: "1–2", färg: PaslagKurva.färg(1.5), minuter: m[1]),
             (namn: "Hög", gräns: "från 2", färg: PaslagKurva.färg(2.6), minuter: m[2]),
         ]
     }
@@ -466,7 +466,7 @@ struct PaslagSkarm: View {
 
 // MARK: Mätaren
 
-/// BESLUT B182. Läget just nu som en mätare, som Whoops: en båge 0–3 i kurvans färger med en markör vid det senaste
+/// BESLUT B182 · BESLUT B184. Läget just nu som en mätare, som Whoops: en båge 0–3 i kurvans färger med en markör vid det senaste
 /// värdet, talet stort i mitten, nivån i sin färg och klockslaget under. Vyn tar värdet som värde (provet ritar den).
 struct PaslagMatare: View {
     let värde: Double
@@ -479,8 +479,8 @@ struct PaslagMatare: View {
 
     private var nivå: String {
         switch Paslag.level(värde) {
-        case .calm: return "Lugnt"
-        case .elevated: return "Förhöjd"
+        case .calm: return "Låg"
+        case .elevated: return "Medel"
         case .high: return "Hög"
         }
     }
