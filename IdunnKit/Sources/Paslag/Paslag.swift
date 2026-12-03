@@ -2,10 +2,11 @@ import Foundation
 
 /// BESLUT B172 · METOD M89
 /// Påslaget: dygnets kurva 0–3, minut för minut. Natten räknar fönstrets puls och ln RMSSD mot de egna nätternas
-/// fönster 1–28 dagar före i samma stadium och halva (robust: median och MAD). Dagen räknar pulsen mot den puls
-/// rörelsen förklarar: en tabell över de egna 28 dagarna före (vakna minuter utanför pass), med decilfack för
-/// rörelsen nu och för rörelsen före (glidande medel, BESLUT B169), spridningen per fack och en förskjutning ur de
-/// senaste dagarna (BESLUT B170). Skalan klipps till 0–3; lugnt under 1, påslag 1–2, högt från 2.
+/// fönster 1–28 dagar före i samma stadium, över hela natten (robust: median och MAD, BESLUT B187). Dagen räknar
+/// pulsen mot den puls rörelsen förklarar: en tabell över de egna 28 dagarna före (vakna minuter utanför pass), med
+/// decilfack för rörelsen nu och för rörelsen före (glidande medel, BESLUT B169), spridningen per fack och en
+/// förskjutning ur de senaste dagarna (BESLUT B170). Nattens fönster jämnas inte (BESLUT B187). Skalan klipps till
+/// 0–3; lugnt under 1, påslag 1–2, högt från 2.
 /// `tools/paslag.py` räknar samma sak i Python och är facit: `PaslagTests` kräver samma tal ur samma påhittade dygn.
 /// Bara Foundation. Dygnen är värden: dagnummer är dagar sedan 1970-01-01 i lokal tid, minuter är Unix-minuter.
 public enum Paslag {
@@ -54,8 +55,11 @@ public enum Paslag {
         public var minDiffs: Int
         /// Ett fönster som är mer vaket än så räknas inte på natten.
         public var maxAwake: Double
-        /// Ett stadium och en halva kräver så många fönster i historiken, annars gäller halvan.
+        /// Ett stadium kräver så många fönster i historiken, annars gäller alla stadier.
         public var nightMin: Int
+        /// BESLUT B187. false jämför med samma stadium över hela natten; true med samma stadium och halva av natten
+        /// (B166–B171), så att pulsens nedgång över natten räknas bort.
+        public var nightByHalf: Bool
         /// Robust SD för fönstrets puls, slag/min, minst så här.
         public var sdFloorPulse: Double
         /// Robust SD för fönstrets ln RMSSD, minst så här.
@@ -69,6 +73,9 @@ public enum Paslag {
         public var scale: Double
         /// BESLUT B183. Glidande median över så många minuter (centrerad); 0 slår av.
         public var smoothing: Int
+        /// BESLUT B187. false låter nattens fönster stå ojämnade (de är redan medel över 5 minuter); true jämnar dem
+        /// som resten (B183), så att en ensam topp försvinner.
+        public var smoothNight: Bool
         /// Skalans tak.
         public var cap: Double
         /// Påslag från så här.
@@ -79,10 +86,10 @@ public enum Paslag {
         public init(days: Int = 28, bins: Int = 10, before: Int = 10, beforeMin: Int = 5, cellMin: Int = 30,
                     historyMin: Int = 2000, sdFloorDay: Double = 1.0, beforeTau: Double = 3.0,
                     sdPerBin: Bool = true, recentDays: Int = 3, windowS: Int = 300, minDiffs: Int = 120,
-                    maxAwake: Double = 0.5, nightMin: Int = 10, sdFloorPulse: Double = 1.0,
+                    maxAwake: Double = 0.5, nightMin: Int = 10, nightByHalf: Bool = false, sdFloorPulse: Double = 1.0,
                     sdFloorLnR: Double = 0.05, nightPulseWeight: Double = 0.5, zeroDay: Double = 1.1,
-                    zeroNight: Double = 0.5, scale: Double = 0.5, smoothing: Int = 15, cap: Double = 3.0,
-                    elevated: Double = 1.0, high: Double = 2.0) {
+                    zeroNight: Double = 0.5, scale: Double = 0.5, smoothing: Int = 15, smoothNight: Bool = false,
+                    cap: Double = 3.0, elevated: Double = 1.0, high: Double = 2.0) {
             self.days = days
             self.bins = bins
             self.before = before
@@ -97,6 +104,7 @@ public enum Paslag {
             self.minDiffs = minDiffs
             self.maxAwake = maxAwake
             self.nightMin = nightMin
+            self.nightByHalf = nightByHalf
             self.sdFloorPulse = sdFloorPulse
             self.sdFloorLnR = sdFloorLnR
             self.nightPulseWeight = nightPulseWeight
@@ -104,6 +112,7 @@ public enum Paslag {
             self.zeroNight = zeroNight
             self.scale = scale
             self.smoothing = smoothing
+            self.smoothNight = smoothNight
             self.cap = cap
             self.elevated = elevated
             self.high = high
@@ -291,7 +300,7 @@ public enum Paslag {
 
     private struct GroupKey: Hashable {
         var stage: Int?
-        var half: Int
+        var half: Int?
     }
 
     private struct Base {
@@ -302,8 +311,9 @@ public enum Paslag {
     }
 
     /// Per natt (index i listan): fönstrets start → påslag. Ett fönster räknas när det inte är mest vaket och
-    /// historiken (nätter med uppvakningsdag 1–`days` dagar före) har nog fönster i samma stadium och halva, annars i
-    /// samma halva. En natt utan något fönster i historiken saknas i svaret.
+    /// historiken (nätter med uppvakningsdag 1–`days` dagar före) har nog fönster i samma stadium, annars i alla
+    /// stadier. BESLUT B187: över hela natten; med `nightByHalf` (B166–B171) i samma halva. En natt utan något fönster
+    /// i historiken saknas i svaret.
     public static func nightValues(_ nights: [Night], rules: Rules = Rules()) -> [Int: [Int: Double]] {
         var out: [Int: [Int: Double]] = [:]
         for (idx, n) in nights.enumerated() {
@@ -316,12 +326,12 @@ public enum Paslag {
             if history.isEmpty { continue }
             var cache: [GroupKey: Base?] = [:]
 
-            func base(_ stage: Int?, _ half: Int) -> Base? {
+            func base(_ stage: Int?, _ half: Int?) -> Base? {
                 let key = GroupKey(stage: stage, half: half)
                 if let c = cache[key] { return c }
                 var pulses: [Double] = []
                 var lnRs: [Double] = []
-                for w in history where w.half == half && (stage == nil || w.stage == stage) {
+                for w in history where (half == nil || w.half == half) && (stage == nil || w.stage == stage) {
                     pulses.append(w.pulse!)
                     lnRs.append(w.lnR!)
                 }
@@ -339,7 +349,8 @@ public enum Paslag {
             var values: [Int: Double] = [:]
             for w in n.windows {
                 guard let pulse = w.pulse, let lnR = w.lnR, w.awake <= rules.maxAwake else { continue }
-                guard let b = base(w.stage, w.half) ?? base(nil, w.half) else { continue }
+                let half: Int? = rules.nightByHalf ? w.half : nil
+                guard let b = base(w.stage, half) ?? base(nil, half) else { continue }
                 let zp = (pulse - b.pulseMedian) / b.pulseSD
                 let zl = -(lnR - b.lnRMedian) / b.lnRSD
                 values[w.start] = clip(rules.zeroNight + rules.scale * (rules.nightPulseWeight * zp + (1 - rules.nightPulseWeight) * zl),
@@ -533,6 +544,7 @@ public enum Paslag {
                 }
             }
         }
+        let windowMinutes: Set<Int> = rules.smoothNight ? [] : Set(values.keys)   // BESLUT B187: jämnas inte
         // dagen: en tabell per lokal dag ur dagarna före
         var fore: [Int: Double] = [:]
         if rules.beforeTau > 0 {
@@ -569,17 +581,23 @@ public enum Paslag {
                                             / model.spread(now: mv), rules: rules)
             }
         }
-        return Curve(values: smooth(values, window: rules.smoothing), night: night, inSession: inSession, dayOf: dayOf)
+        return Curve(values: smooth(values, window: rules.smoothing, keep: windowMinutes), night: night,
+                     inSession: inSession, dayOf: dayOf)
     }
 
     /// BESLUT B183. Glidande median över `window` minuter, centrerad, av minuterna som har ett värde; minuter utan värde
-    /// får inget. 0 eller 1: oförändrat. Som `utjamna` i `tools/paslag.py`.
-    public static func smooth(_ values: [Int: Double], window: Int) -> [Int: Double] {
+    /// får inget. 0 eller 1: oförändrat. BESLUT B187: minuterna i `keep` (nattens fönster) behåller sitt värde, men
+    /// räknas med i medianen för grannarna. Som `utjamna` i `tools/paslag.py`.
+    public static func smooth(_ values: [Int: Double], window: Int, keep: Set<Int> = []) -> [Int: Double] {
         guard window > 1, !values.isEmpty else { return values }
         let h: Int = window / 2
         var out: [Int: Double] = [:]
         out.reserveCapacity(values.count)
-        for (m, _) in values {
+        for (m, value) in values {
+            if keep.contains(m) {
+                out[m] = value
+                continue
+            }
             var v: [Double] = []
             for x in (m - h)...(m + h) {
                 if let y = values[x] { v.append(y) }

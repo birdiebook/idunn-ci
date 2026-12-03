@@ -130,13 +130,23 @@ final class PaslagSmoothingTests: XCTestCase {
         XCTAssertNil(u[30])
         XCTAssertEqual(Paslag.smooth(v, window: 0), v)
     }
+
+    // BESLUT B187. Samma fall som test_nattens_fonster_behaller_sitt_varde i tools/tests/test_paslag.py.
+    func testNattensFonsterBehallerSittVarde() {
+        var v: [Int: Double] = [:]
+        for m in 0..<40 { v[m] = (10..<15).contains(m) ? 2.5 : 1.0 }
+        let u = Paslag.smooth(v, window: 15, keep: Set(10..<15))
+        XCTAssertEqual(u[12], 2.5)
+        XCTAssertEqual(u[16], 1.0)
+        XCTAssertEqual(Paslag.smooth(v, window: 15)[12], 1.0)
+    }
 }
 
 final class PaslagParityTests: XCTestCase {
     func testDagTva() throws {
         let (c, k, day, today, dag0) = parityDay(2)
         XCTAssertEqual(today.count, 1440)
-        XCTAssertEqual(today.values.reduce(0, +), 1547.121380601304, accuracy: 1e-6)
+        XCTAssertEqual(today.values.reduce(0, +), 1546.186972017285, accuracy: 1e-6)
         XCTAssertEqual(try XCTUnwrap(today[dag0 + 542]), 1.1597592733073427, accuracy: 1e-9)
         XCTAssertEqual(try XCTUnwrap(today[dag0 + 725]), 3.0)
         XCTAssertEqual(Paslag.dayNumbers(nights: c.nights, curve: k, day: day, rules: parityRules),
@@ -146,7 +156,7 @@ final class PaslagParityTests: XCTestCase {
     func testDagTreMedForskjutningen() throws {
         let (c, k, day, today, dag0) = parityDay(3)
         XCTAssertEqual(today.count, 1380)
-        XCTAssertEqual(today.values.reduce(0, +), 1895.2599987795186, accuracy: 1e-6)
+        XCTAssertEqual(today.values.reduce(0, +), 1898.0605140968933, accuracy: 1e-6)
         XCTAssertEqual(try XCTUnwrap(today[dag0 + 180]), 2.715179414542019, accuracy: 1e-9)
         XCTAssertEqual(try XCTUnwrap(today[dag0 + 542]), 1.1597592733073427, accuracy: 1e-9)
         XCTAssertEqual(try XCTUnwrap(today[dag0 + 725]), 1.1029200946835052, accuracy: 1e-9)
@@ -224,7 +234,7 @@ final class PaslagUnitTests: XCTestCase {
         XCTAssertNil(w[0].stage)
     }
 
-    func testMotSammaStadiumOchHalva() throws {
+    func testMotSammaStadium() throws {
         // historiken: REM har högre puls än djup; en REM-natt som är som vanligt ger inget påslag
         var nights: [Paslag.Night] = []
         for d in 0..<10 {
@@ -246,6 +256,30 @@ final class PaslagUnitTests: XCTestCase {
         let v = try XCTUnwrap(Paslag.nightValues(nights + [test])[10])
         XCTAssertEqual(try XCTUnwrap(v[99999]), Paslag.Rules().zeroNight)
         XCTAssertEqual(try XCTUnwrap(v[99998]), 3.0)
+    }
+
+    func testOverHelaNatten() throws {
+        // BESLUT B187. Samma fall som test_over_hela_natten i tools/tests/test_paslag.py.
+        var nights: [Paslag.Night] = []
+        for d in 0..<10 {
+            var f: [Paslag.Window] = []
+            for i in 0..<12 {
+                f.append(Paslag.Window(start: 1000 * d + i, pulse: 56.0 + Double(i % 3) * 0.5, lnR: 4.0,
+                                       stage: Paslag.Stage.light, awake: 0.0, half: 0))
+            }
+            for i in 0..<12 {
+                f.append(Paslag.Window(start: 1000 * d + 500 + i, pulse: 50.0 + Double(i % 3) * 0.5, lnR: 4.0,
+                                       stage: Paslag.Stage.light, awake: 0.0, half: 1))
+            }
+            nights.append(Paslag.Night(day: d, on: 0, off: 0, windows: f))
+        }
+        let test = Paslag.Night(day: 10, on: 0, off: 0, windows: [
+            Paslag.Window(start: 99999, pulse: 53.5, lnR: 4.0, stage: Paslag.Stage.light, awake: 0.0, half: 1),
+        ])
+        let whole = try XCTUnwrap(Paslag.nightValues(nights + [test])[10])
+        XCTAssertEqual(try XCTUnwrap(whole[99999]), Paslag.Rules().zeroNight)
+        let byHalf = try XCTUnwrap(Paslag.nightValues(nights + [test], rules: Paslag.Rules(nightByHalf: true))[10])
+        XCTAssertEqual(try XCTUnwrap(byHalf[99999]), 1.25)
     }
 
     func testVaketFonsterRaknasInte() throws {
