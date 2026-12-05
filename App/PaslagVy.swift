@@ -187,7 +187,7 @@ extension EnvironmentValues {
 /// Dygnets kurva: tidsaxel, skalan 0–3, sömnen som en tonad yta, kurvan färgad efter nivån och passen överst.
 struct PaslagKurva: View {
     let dag: PaslagDag
-    var höjd: CGFloat = 120
+    var höjd: CGFloat = 130
     /// BESLUT B185. Den markerade tiden: håll, sedan dra (`pekMarkering`, B99). `nil` utan bindning: ingen markering.
     var markerad: Binding<Date?>? = nil
 
@@ -297,7 +297,8 @@ struct PaslagKurva: View {
         let H: CGFloat = size.height
         let pl: CGFloat = Self.kant.vänster
         let pr: CGFloat = Self.kant.höger
-        let pt: CGFloat = 20
+        // BESLUT B191. Raden överst bär passens och sömnens symboler (16 pt) och passens streck.
+        let pt: CGFloat = 30
         let pb: CGFloat = 18
         let iw: CGFloat = W - pl - pr
         let ih: CGFloat = H - pt - pb
@@ -395,6 +396,7 @@ struct PaslagKurva: View {
 
         // BESLUT B188. Passen: ett streck över hela passet överst, med passlistans symbol för typen ovanför (B174); namnet
         // står bara för ett pass utan symbol, och ryms det inte dess första bokstav.
+        // BESLUT B191. Symbolerna 16 pt (var 11), namnen 11 pt.
         // BESLUT B189. Sömnen får en måne på samma rad, utan streck (den tonade ytan visar redan hur länge).
         var fri: CGFloat = 0
         let sömnmärken: [(PaslagDag.Passmärke, Bool)] = dag.sömn.map { (r: ClosedRange<Int>) -> (PaslagDag.Passmärke, Bool) in
@@ -410,7 +412,7 @@ struct PaslagKurva: View {
             let a: CGFloat = xv(Double(max(m.start, dag.start)))
             let b: CGFloat = xv(Double(min(m.slut, dag.slut) + 1))
             if !ärSömn {
-                let rect: CGRect = CGRect(x: a, y: 12, width: max(3, b - a), height: 3)
+                let rect: CGRect = CGRect(x: a, y: 21, width: max(3, b - a), height: 3)
                 ctx.fill(Path(roundedRect: rect, cornerRadius: 1.5), with: .color(Tema.text))
             }
             /// Platsen för något `w` brett mitt över passet, inom ritytan; `nil` när det skulle krocka med det förra.
@@ -421,7 +423,7 @@ struct PaslagKurva: View {
                 return x
             }
             if let sym = m.symbol, !sym.isEmpty {
-                let w: CGFloat = 11
+                let w: CGFloat = 16
                 guard let x = mitt(w) else { continue }
                 var bild: GraphicsContext.ResolvedImage = ctx.resolve(Image(passSymbol: sym))
                 bild.shading = .color(Tema.dim)
@@ -429,15 +431,15 @@ struct PaslagKurva: View {
                 let faktor: CGFloat = w / sida
                 let bw: CGFloat = bild.size.width * faktor
                 let bh: CGFloat = bild.size.height * faktor
-                ctx.draw(bild, in: CGRect(x: x - bw / 2, y: 5.5 - bh / 2, width: bw, height: bh))
+                ctx.draw(bild, in: CGRect(x: x - bw / 2, y: 9 - bh / 2, width: bw, height: bh))
                 continue
             }
             let namn: String = m.namn ?? ""
             if namn.isEmpty { continue }
-            if let x = mitt(CGFloat(namn.count) * 5.5) {
-                ctx.etikett(namn, CGPoint(x: x, y: 5), storlek: 9, färg: Tema.dim)
-            } else if let x = mitt(5.5) {
-                ctx.etikett(String(namn.prefix(1)), CGPoint(x: x, y: 5), storlek: 9, färg: Tema.dim)
+            if let x = mitt(CGFloat(namn.count) * 6.7) {
+                ctx.etikett(namn, CGPoint(x: x, y: 9), storlek: 11, färg: Tema.dim)
+            } else if let x = mitt(6.7) {
+                ctx.etikett(String(namn.prefix(1)), CGPoint(x: x, y: 9), storlek: 11, färg: Tema.dim)
             }
         }
 
@@ -503,7 +505,7 @@ struct PaslagKort: View {
                 Kortrubrik(text: "Stress")
                 Text("›").foregroundStyle(Tema.faint)
             }
-            PaslagKurva(dag: dag, höjd: 160, markerad: $markerad)
+            PaslagKurva(dag: dag, höjd: 170, markerad: $markerad)
             HStack(alignment: .top, spacing: 8) {
                 PaslagTal(namn: "Hög stress utanför pass", värde: Fmt.hm(minutes: Double(dag.tal.highOutsideSessions)))
                 PaslagTal(namn: "I pass", värde: Fmt.hm(minutes: Double(dag.tal.highInSessions)))
@@ -595,7 +597,7 @@ struct PaslagSkarm: View {
                     PaslagMatare(värde: m.värde, klockslag: m.klockslag, bandetAv: m.av)
                         .kort()
                 }
-                PaslagKurva(dag: dag, höjd: 240, markerad: $markerad)
+                PaslagKurva(dag: dag, höjd: 250, markerad: $markerad)
                     .kort()
                 HStack(alignment: .top, spacing: 8) {
                     PaslagTal(namn: "Hög stress utanför pass", värde: Fmt.hm(minutes: Double(dag.tal.highOutsideSessions)),
