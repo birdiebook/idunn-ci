@@ -1,6 +1,7 @@
 import SwiftUI
 import Band
 import Night
+import Pass
 import Sound
 import WhoopFrames
 
@@ -552,6 +553,8 @@ struct MorningCardStack: View {
     var läge: Morgonläge? = nil
     @Environment(\.öppnaVäcktid) private var öppnaVäcktid
     @Environment(\.paslag) private var paslag
+    /// BESLUT B187. De sparade passen; dagens står ovanför stressen.
+    @Environment(\.morgonPass) private var morgonPass
 
     /// BESLUT B65. Huvudtalen med morgonens sömnbehov (Behov, Ikväll och veckans fråga).
     private var h: Huvudtal { huvudtal.för(card.day) }
@@ -600,6 +603,11 @@ struct MorningCardStack: View {
             }
             if läge == nil, h.bedtime != nil {
                 ikväll.padding(.bottom, 12)
+            }
+            // BESLUT B187. Dagens pass, som raderna i fliken Pass, ovanför stressen; bara när dagen har pass.
+            let passen: [Pass] = morgonPass.dag(card.day.daysSince1970)
+            if !passen.isEmpty {
+                MorgonPassRader(passen: passen, pass: morgonPass).padding(.bottom, 12)
             }
             // BESLUT B173 · BESLUT B186. Stressen: dygnets kurva, bara när den finns (B65), under Ikväll.
             if let p = paslag[card.day] {

@@ -393,6 +393,14 @@ final class IdunnProvPaslag: XCTestCase {
 
         try rendera(MorningCardStack(card: kort, summary: senaste, bundle: paket).environment(\.paslag, sidor),
                     namn: "vag-paslag")
+
+        // BESLUT B187. Dagens pass som rader ovanför stressen, ur samma påhittade pass.
+        let morgonPass: MorgonPass = MorgonPass(saved: passen, maxpuls: 185)
+        XCTAssertEqual(morgonPass.dag(dag.daysSince1970).count, 2, "bastun och promenaden står på morgonens dag")
+        try rendera(MorningCardStack(card: kort, summary: senaste, bundle: paket)
+                        .environment(\.paslag, sidor)
+                        .environment(\.morgonPass, morgonPass),
+                    namn: "vag-paslag-pass")
     }
 
     /// BESLUT B174. Den riktiga läsvägen: påhittade dygn skrivs som filer i appens mapp (som `IdunnProvVag.skrivDygn`),

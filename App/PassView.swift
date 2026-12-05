@@ -19,22 +19,7 @@ struct PassView: View {
     var body: some View {
         PassScreen(phase: controller.state.phase, pass: controller.state.pass, now: controller.now,
                    saved: controller.saved,
-                   actions: PassActions(start: { controller.start() },
-                                        stop: { controller.stop() },
-                                        setKind: { controller.setKind($0) },
-                                        setLabel: { controller.setLabel($0) },
-                                        finish: { controller.finish() },
-                                        delete: { controller.delete($0) },
-                                        export: { controller.exportFile($0) },
-                                        startUte: { controller.startUte() },
-                                        exportMedSpår: { controller.exportFile($0, medSpår: true) },
-                                        startSteptest: { controller.startSteptest(höjdCm: $0) },
-                                        sättProfil: { kondition.sätt(profil: $0) },
-                                        läggTillFörslag: { controller.läggTill($0, val: $1) },
-                                        taBortFörslag: { controller.taBortFörslag($0) },
-                                        förhandsFörslag: { controller.förhandsvisa($0, val: $1) },
-                                        ändra: { controller.ändra($0, label: $1, start: $2, stopp: $3) },
-                                        läggTillManuellt: { controller.läggTillManuellt($0, start: $1, stopp: $2) }),
+                   actions: PassActions.live(controller, kondition: kondition),
                    kondition: PassKondition(modell: kondition, slut: controller.steptestSlut,
                                           slag: controller.steptestSlag),
                    förslag: controller.förslag)
@@ -46,6 +31,29 @@ struct PassView: View {
         } message: {
             Text(controller.problem ?? "")
         }
+    }
+}
+
+extension PassActions {
+    /// Knapparna kopplade till `PassController` och konditionen: samma för fliken Pass och för passen på Morgon (BESLUT B187).
+    @MainActor static func live(_ controller: PassController = .shared,
+                                kondition: KonditionModell = .shared) -> PassActions {
+        PassActions(start: { controller.start() },
+                    stop: { controller.stop() },
+                    setKind: { controller.setKind($0) },
+                    setLabel: { controller.setLabel($0) },
+                    finish: { controller.finish() },
+                    delete: { controller.delete($0) },
+                    export: { controller.exportFile($0) },
+                    startUte: { controller.startUte() },
+                    exportMedSpår: { controller.exportFile($0, medSpår: true) },
+                    startSteptest: { controller.startSteptest(höjdCm: $0) },
+                    sättProfil: { kondition.sätt(profil: $0) },
+                    läggTillFörslag: { controller.läggTill($0, val: $1) },
+                    taBortFörslag: { controller.taBortFörslag($0) },
+                    förhandsFörslag: { controller.förhandsvisa($0, val: $1) },
+                    ändra: { controller.ändra($0, label: $1, start: $2, stopp: $3) },
+                    läggTillManuellt: { controller.läggTillManuellt($0, start: $1, stopp: $2) })
     }
 }
 

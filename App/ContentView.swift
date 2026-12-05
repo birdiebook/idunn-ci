@@ -24,6 +24,10 @@ struct ContentView: View {
     @ObservedObject private var dagbok = DagbokModell.shared
     /// BESLUT B174. Påslagets sidor per morgon, räknade utanför huvudtråden; Morgon ritar kortet ur dem (B173).
     @ObservedObject private var paslagModell = PaslagModell.shared
+    /// BESLUT B187. Passen och maxpulsen till Morgons rader. Passen hålls här i stället för att följa `PassController`,
+    /// som ändras varje sekund medan ett pass pågår.
+    @State private var sparadePass: [Pass] = PassController.shared.saved
+    @ObservedObject private var konditionModell = KonditionModell.shared
 
     /// BESLUT B130. Uppvakningsdagen morgonens fråga gäller, eller `nil` när den inte visas.
     private var morgonfråga: Int? {
@@ -47,6 +51,10 @@ struct ContentView: View {
         TabView(selection: $flik) {
             MorningCardView()
                 .environment(\.paslag, paslagModell.sidor)
+                // BESLUT B187. Dagens pass på Morgon, med samma knappar som fliken Pass.
+                .environment(\.morgonPass, MorgonPass(saved: sparadePass,
+                                                       maxpuls: konditionModell.maxpulsUnderlag?.bpm,
+                                                       actions: PassActions.live(.shared, kondition: konditionModell)))
                 .tabItem { Label("Morgon", systemImage: "sunrise") }
                 .tag(0)
             PassView()
@@ -121,6 +129,7 @@ struct ContentView: View {
         // BESLUT B174. Ett nytt, ändrat eller borttaget pass ändrar påslagets märkning och historik.
         .onReceive(PassController.shared.$saved) { (p: [Pass]) -> Void in
             PaslagModell.shared.räkna(summaries: recorder.summaries, passen: p)
+            sparadePass = p
         }
         // BESLUT B110 · METOD M62. Mätningarna av VO2 max räknas om ur de sparade passen när de ändras.
         .onReceive(PassController.shared.$saved) { (pass: [Pass]) -> Void in
