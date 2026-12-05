@@ -116,7 +116,7 @@ struct PassIkonruta: View {
     var ljus: Bool = true
 
     var body: some View {
-        Image(systemName: symbol)
+        Image(passSymbol: symbol)
             .font(.system(size: 16))
             .foregroundStyle(ljus ? Tema.bg : Tema.text)
             .frame(width: 36, height: 36)
@@ -329,7 +329,7 @@ struct VeckaKort: View {
                             } else {
                                 ForEach(Array(passen.prefix(Self.ikonerPerDag).enumerated()), id: \.offset) {
                                     (e: (offset: Int, element: Pass)) in
-                                    Image(systemName: VeckaKort.symbol(e.element))
+                                    Image(passSymbol: VeckaKort.symbol(e.element))
                                         .font(.system(size: 11, weight: .semibold))
                                         .foregroundStyle(Tema.bg)
                                         .frame(width: 26, height: 26)
@@ -359,7 +359,7 @@ struct VeckaKort: View {
         var höger: String = "\(t.passes) pass · " + PassFormat.short(t.seconds)
         if t.meters >= 100 { höger += " · " + PassRuttFormat.km(t.meters) }
         return HStack(spacing: 10) {
-            Image(systemName: VeckaKort.symbol(t))
+            Image(passSymbol: VeckaKort.symbol(t))
                 .font(.system(size: 13))
                 .foregroundStyle(Tema.text)
                 .frame(width: 30, height: 30)

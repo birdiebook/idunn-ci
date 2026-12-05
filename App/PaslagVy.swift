@@ -423,7 +423,7 @@ struct PaslagKurva: View {
             if let sym = m.symbol, !sym.isEmpty {
                 let w: CGFloat = 11
                 guard let x = mitt(w) else { continue }
-                var bild: GraphicsContext.ResolvedImage = ctx.resolve(Image(systemName: sym))
+                var bild: GraphicsContext.ResolvedImage = ctx.resolve(Image(passSymbol: sym))
                 bild.shading = .color(Tema.dim)
                 let sida: CGFloat = max(bild.size.width, bild.size.height, 1)
                 let faktor: CGFloat = w / sida

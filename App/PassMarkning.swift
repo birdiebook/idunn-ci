@@ -98,7 +98,7 @@ struct PassMarkningVy: View {
     private func ruta(_ symbol: String, _ namn: String, valt: Bool, _ välj: @escaping () -> Void) -> some View {
         Button(action: välj) {
             VStack(spacing: 4) {
-                Image(systemName: symbol).font(.system(size: 18))
+                Image(passSymbol: symbol).font(.system(size: 18))
                 Text(namn).font(.system(size: 11)).lineLimit(1).minimumScaleFactor(0.7)
             }
             .frame(maxWidth: .infinity, minHeight: 56)

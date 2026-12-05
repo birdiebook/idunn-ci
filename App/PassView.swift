@@ -57,6 +57,22 @@ extension PassActions {
     }
 }
 
+extension Image {
+    /// BESLUT B190. En passtyps symbol (`PassFormat.symbol`): bastun är Idunns egen ur tillgångarna (flamman om den inte
+    /// går att läsa), de andra ur SF Symbols. Den egna symbolen följer typsnittets storlek som de andra.
+    init(passSymbol namn: String) {
+        guard namn == "bastu" else {
+            self.init(systemName: namn)
+            return
+        }
+        if UIImage(named: namn) != nil {
+            self.init(namn)
+        } else {
+            self.init(systemName: "flame")
+        }
+    }
+}
+
 /// Det som knapparna gör. Standardvärdena gör ingenting, så att provet kan rita en vy utan passet.
 struct PassActions {
     var start: () -> Void = {}
@@ -123,7 +139,7 @@ enum PassFormat {
 
     static func symbol(_ kind: PassKind?) -> String {
         switch kind {
-        case .bastu: return "flame"
+        case .bastu: return "bastu"
         case .dusch: return "shower"
         case .styrka: return "dumbbell"
         case .kondition: return "figure.run"
