@@ -1,0 +1,5 @@
+12e7e7dd7fde4ec63a402b0d3756e727221c8894 spegel 2026-12-05T15:51:48Z run 47538341135
+== app (xcodebuild build-for-testing, simulator)
+RÖTT: bygget föll (kod 65),        2 felrader
+App/MorgonPass.swift:14:42: error: cannot find 'PassLoad' in scope
+App/MorgonPass.swift:62:65: error: cannot find 'PassLoad' in scope
