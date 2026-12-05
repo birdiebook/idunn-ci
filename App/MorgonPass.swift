@@ -1,5 +1,6 @@
 import SwiftUI
 import Pass
+import SleepNeed
 
 /// BESLUT B187. Dagens pass på Morgon, ovanför stressen: samma rader som under veckan i fliken Pass (`PassRow`), och ett
 /// tryck öppnar samma sida (`PassDetail`). Morgon får passen genom miljövärdet `morgonPass`, som stressen (`paslag`), så
