@@ -395,13 +395,24 @@ struct PaslagKurva: View {
 
         // BESLUT B188. Passen: ett streck över hela passet överst, med passlistans symbol för typen ovanför (B174); namnet
         // står bara för ett pass utan symbol, och ryms det inte dess första bokstav.
+        // BESLUT B189. Sömnen får en måne på samma rad, utan streck (den tonade ytan visar redan hur länge).
         var fri: CGFloat = 0
-        for m in dag.pass.sorted(by: { (a: PaslagDag.Passmärke, b: PaslagDag.Passmärke) -> Bool in a.start < b.start }) {
+        let sömnmärken: [(PaslagDag.Passmärke, Bool)] = dag.sömn.map { (r: ClosedRange<Int>) -> (PaslagDag.Passmärke, Bool) in
+            (PaslagDag.Passmärke(start: r.lowerBound, slut: r.upperBound, namn: nil, symbol: "moon"), true)
+        }
+        let märken: [(PaslagDag.Passmärke, Bool)] = (dag.pass.map { (m: PaslagDag.Passmärke) -> (PaslagDag.Passmärke, Bool) in
+            (m, false)
+        } + sömnmärken).sorted { (x: (PaslagDag.Passmärke, Bool), y: (PaslagDag.Passmärke, Bool)) -> Bool in
+            x.0.start < y.0.start
+        }
+        for (m, ärSömn) in märken {
             if m.slut < dag.start || m.start > dag.slut { continue }
-            let a: CGFloat = xv(Double(m.start))
-            let b: CGFloat = xv(Double(m.slut + 1))
-            let rect: CGRect = CGRect(x: a, y: 12, width: max(3, b - a), height: 3)
-            ctx.fill(Path(roundedRect: rect, cornerRadius: 1.5), with: .color(Tema.text))
+            let a: CGFloat = xv(Double(max(m.start, dag.start)))
+            let b: CGFloat = xv(Double(min(m.slut, dag.slut) + 1))
+            if !ärSömn {
+                let rect: CGRect = CGRect(x: a, y: 12, width: max(3, b - a), height: 3)
+                ctx.fill(Path(roundedRect: rect, cornerRadius: 1.5), with: .color(Tema.text))
+            }
             /// Platsen för något `w` brett mitt över passet, inom ritytan; `nil` när det skulle krocka med det förra.
             func mitt(_ w: CGFloat) -> CGFloat? {
                 let x: CGFloat = min(max((a + b) / 2, pl + w / 2), W - pr - w / 2)
