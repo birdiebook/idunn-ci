@@ -635,7 +635,7 @@ struct PassRow: View {
                 }
             }
             Spacer(minLength: 8)
-            PassTidspann(start: pass.start, slut: pass.end)
+            PassTidspann(start: pass.start, slut: pass.start.addingTimeInterval(pass.duration))
         }
         .padding(.vertical, 10)
         .padding(.horizontal, 12)
