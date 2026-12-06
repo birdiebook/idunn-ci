@@ -1,0 +1,4 @@
+26c53735e790e4fa0a74151b6357fb87899cf3b4 spegel 2026-12-06T17:40:44Z run 47680193968
+== app (xcodebuild build-for-testing, simulator)
+RÖTT: bygget föll (kod 65),        1 felrader
+App/PassView.swift:638:56: error: value of type 'Pass' has no member 'end'
