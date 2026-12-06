@@ -577,7 +577,8 @@ struct PassScreen: View {
 
 // MARK: - Sparade pass
 
-/// BESLUT B133 · BESLUT B163. En rad för ett sparat pass: ikon, titel, dag, zonremsa, tid och snittpuls.
+/// BESLUT B133 · BESLUT B163 · BESLUT B192. En rad för ett sparat pass: ikon, titel, dag med tid och snittpuls,
+/// zonremsa, och start och slut till höger.
 struct PassRow: View {
     let pass: Pass
     /// BESLUT B111. Maxpulsen, för konditionstalet i ett steptest; `nil` ger snittet som för andra pass.
@@ -598,9 +599,15 @@ struct PassRow: View {
         return pass.kindName + (pass.isOutdoor ? " ute" : "")
     }
 
+    /// BESLUT B192. Dagen, sträckan ute, och minuter och snittpuls (eller konditionen i ett steptest).
     private var undertext: String {
         var t: String = PassFlikText.veckodag(KonditionModell.dag(för: pass), idag: idag)
         if pass.isOutdoor, let sträcka = PassRuttFormat.distanceText(pass) { t += " · " + sträcka }
+        if let tal = konditionstal {
+            t += " · kondition \(tal)"
+        } else {
+            t += " · \(Int((pass.duration / 60).rounded())) min · snitt " + PassFormat.bpm(pass.averageBpm)
+        }
         return t
     }
 
@@ -617,8 +624,10 @@ struct PassRow: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Tema.text)
                 Text(undertext)
-                    .font(.system(size: 12))
+                    .font(Font.system(size: 12).monospacedDigit())
                     .foregroundStyle(Tema.dim)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 if zonMaxpuls != nil && !pass.isStepTest {
                     ZonRemsa(zoner: zoner, höjd: 4)
                         .frame(width: 84)
@@ -626,21 +635,7 @@ struct PassRow: View {
                 }
             }
             Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 2) {
-                if let tal = konditionstal {
-                    Text(String(tal))
-                        .font(Font.system(size: 15, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(Tema.text)
-                    Text("kondition").font(.system(size: 12)).foregroundStyle(Tema.dim)
-                } else {
-                    Text("\(Int((pass.duration / 60).rounded())) min")
-                        .font(Font.system(size: 15, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(Tema.text)
-                    Text("snitt " + PassFormat.bpm(pass.averageBpm))
-                        .font(Font.system(size: 12).monospacedDigit())
-                        .foregroundStyle(Tema.dim)
-                }
-            }
+            PassTidspann(start: pass.start, slut: pass.end)
         }
         .padding(.vertical, 10)
         .padding(.horizontal, 12)
@@ -648,6 +643,31 @@ struct PassRow: View {
         .background(RoundedRectangle(cornerRadius: 18).fill(Tema.card))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.06), lineWidth: 1))
         .contentShape(RoundedRectangle(cornerRadius: 18))
+    }
+}
+
+/// BESLUT B192. Start över slut med ett lodrätt streck bredvid, som Whoops passrad.
+struct PassTidspann: View {
+    let start: Date
+    let slut: Date
+
+    var body: some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .trailing, spacing: 6) {
+                Text(PassMarkningText.klockslag(start))
+                Text(PassMarkningText.klockslag(slut))
+            }
+            .font(Font.system(size: 14, weight: .semibold).monospacedDigit())
+            .foregroundStyle(Tema.dim)
+            VStack(spacing: 0) {
+                Circle().fill(Tema.text).frame(width: 4, height: 4)
+                Rectangle().fill(Tema.sömn).frame(width: 2)
+                Circle().fill(Tema.text).frame(width: 4, height: 4)
+            }
+            .frame(height: 36)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(PassMarkningText.klockslag(start) + " till " + PassMarkningText.klockslag(slut))
     }
 }
 
