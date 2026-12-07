@@ -68,6 +68,9 @@ final class PaslagModell: ObservableObject {
         körning = Task.detached(priority: .utility) { [weak self] () -> Void in
             let utfall: PaslagUtfall = PaslagRakning.sidor(
                 summaries: summaries, passen: passen, now: now,
+                borttagna: PassForslag.läsLager().dismissed.map { (d: PassSuggestions.Dismissed) -> ClosedRange<Int> in
+                    d.startMinute...max(d.startMinute, d.endMinute)
+                },
                 framsteg: { (steg: String, klart: Int, av: Int) -> Void in
                     Task { @MainActor () -> Void in self?.framsteg(id: id, steg: steg, klart: klart, av: av) }
                 })
@@ -98,6 +101,10 @@ final class PaslagModell: ObservableObject {
         } else {
             if u.sidor != sidor { sidor = u.sidor }
             läge = .klar(dygn: u.sidor.count, när: Date(), sekunder: sekunder)
+            // BESLUT B195. Stress har just läst bandets historik och märkt knutens pass: förslagen på Pass letas ur
+            // samma historik, så att ett pass som syns i Stress också föreslås.
+            PassController.shared.hittaFörslag()
+            PassController.shared.taEmotKnuten(u.knutPass)
         }
         if let nästa = väntar {
             väntar = nil
@@ -120,6 +127,8 @@ struct PaslagUtfall {
     /// Körningen avbröts (appen i bakgrunden); sidorna är då inte kompletta och används inte.
     var avbruten: Bool = false
     var orsak: String?
+    /// BESLUT B195. Knutens pass (Unix-minuter och typ) som Stress ritar, för förslagen på Pass.
+    var knutPass: [PassDetection.Candidate] = []
 }
 
 // MARK: Cachefilerna
@@ -387,6 +396,8 @@ enum PaslagRakning {
     /// - `summaries`: nätterna; en per uppvakningsdag inom de 42 dygnen före i dag och i dag räknas, de nyaste först
     ///   (samma val som Morgon: `NightSummary.preferred`, bara de ur bandet).
     /// - `passen`: de sparade passen (ett pass utan stopp gäller till `now`, högst 12 timmar).
+    /// - `borttagna`: förslag användaren tagit bort med "Inte ett pass" (Unix-minuter, BESLUT B194): knutens pass där
+    ///   märks inte som pass.
     /// - `now`: klockan. `utcOffset`: sekunder öster om Greenwich vid en Unix-sekund (telefonens zon).
     /// - `mapp`: cachens mapp, eller `nil` för ingen cache (provet).
     /// - `läsSekunder`: bandets sekunder för `[från, till)`, anropad en gång per svep om högst tre dygn.
@@ -396,6 +407,7 @@ enum PaslagRakning {
     /// Dygn och nätter räknas från den nyaste bakåt och cachen skrivs per dygn och natt, så en körning som avbryts
     /// (`Task.isCancelled`) lämnar det nyaste klart och nästa körning fortsätter där den slutade.
     static func sidor(summaries: [NightSummary], passen: [Pass], now: Date = Date(),
+                      borttagna: [ClosedRange<Int>] = [],
                       utcOffset: (Int) -> Int = PaslagRakning.lokalZon,
                       mapp: URL? = PaslagFiler.standardMapp,
                       läsSekunder: (Date, Date) -> [PassSuggestions.Second] = PaslagRakning.läsSekunder,
@@ -475,6 +487,8 @@ enum PaslagRakning {
                 let typ: PassKind? = k.typ.flatMap { (t: String) -> PassKind? in PassKind(rawValue: t) }
                 knutens.append(PaslagMärke(start: k.start, slut: k.slut, namn: typ?.displayName ?? "Pass",
                                            symbol: PassFormat.symbol(typ)))
+                u.knutPass.append(PassDetection.Candidate(startMinute: k.start, endMinute: k.slut, kind: typ,
+                                                          elevatedMinutes: 0, meanReserve: 0))
             }
         }
         let minuter: [Paslag.Minute] = perMinut.values.sorted { (a: Paslag.Minute, b: Paslag.Minute) -> Bool in
@@ -535,7 +549,11 @@ enum PaslagRakning {
         var märken: [PaslagMärke] = sparade
         for k in knutens {
             let rör: Bool = sparade.contains { (s: PaslagMärke) -> Bool in s.start <= k.slut && k.start <= s.slut }
-            if !rör { märken.append(k) }
+            // BESLUT B194. Ett förslag som tagits bort är inget pass i Stress heller.
+            let borta: Bool = borttagna.contains { (r: ClosedRange<Int>) -> Bool in
+                r.lowerBound <= k.slut && k.start <= r.upperBound
+            }
+            if !rör, !borta { märken.append(k) }
         }
         märken.sort { (a: PaslagMärke, b: PaslagMärke) -> Bool in a.start < b.start }
         let sessioner: [Paslag.Session] = märken.map { (m: PaslagMärke) -> Paslag.Session in

@@ -172,6 +172,28 @@ final class PassKnotTests: XCTestCase {
         XCTAssertEqual(rundor.first?.kind, PassKind.bastu)
     }
 
+    /// BESLUT B194. Syftesprovet: bastu med rörelse emellan (promenad, omklädning) blir en period i knuten, och då ska
+    /// huden avgöra typen. Dygnets hudmedian är 33 °C, så gränsen är 36 °C; en minut på 39 räcker, 35,9 räcker inte.
+    func testKnutensPeriodMedVarmHudÄrBastu() {
+        let t0: Int = 20_000 * 86_400
+        var per: [Int: PassDetection.Minute] = [:]
+        for i in 0..<1440 {
+            let m: Int = t0 / 60 + i
+            per[m] = PassDetection.Minute(minute: m, pulse: 60, skinTemperature: 33)
+        }
+        let a: Int = t0 / 60 + 900
+        let b: Int = a + 60
+        let gmt: TimeZone = TimeZone(secondsFromGMT: 0) ?? zon
+        let knot = PassDetection.Knot()
+        XCTAssertFalse(PassDetection.saunaHot(per, start: a, end: b, timeZone: gmt, knot: knot))
+        per[a + 30] = PassDetection.Minute(minute: a + 30, pulse: 120, skinTemperature: 35.9)
+        XCTAssertFalse(PassDetection.saunaHot(per, start: a, end: b, timeZone: gmt, knot: knot))
+        per[a + 31] = PassDetection.Minute(minute: a + 31, pulse: 120, skinTemperature: 39)
+        XCTAssertTrue(PassDetection.saunaHot(per, start: a, end: b, timeZone: gmt, knot: knot))
+        // Värmen utanför perioden räknas inte.
+        XCTAssertFalse(PassDetection.saunaHot(per, start: b + 1, end: b + 60, timeZone: gmt, knot: knot))
+    }
+
     /// BESLUT B159. Formen ur två riktiga dygn, med påhittade tal. Gången dit med förhöjd puls dras bort: kanten följer
     /// pulsen i bastun (passets median). In från kylan stiger huden mot kvarten före men når inte dygnets nivå + 3.
     func testBastunsKantOchInFrånKylan() {

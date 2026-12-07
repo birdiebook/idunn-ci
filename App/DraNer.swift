@@ -46,6 +46,9 @@ struct DraNer<Innehåll: View>: View {
     @State private var pågår = false
     /// BESLUT B162. Kvittot visas i luckan i stället för kulan.
     @State private var läser = false
+    /// BESLUT B193. Hur långt innehållet rullats upp medan luckan visas (0 eller mindre): luckan följer med innehållet
+    /// i stället för att ligga kvar överst ovanpå det. Bara medan `visar`, så att rullningen annars inte ritar om sidan.
+    @State private var läge: CGFloat = 0
 
     var body: some View {
         ScrollView {
@@ -61,12 +64,16 @@ struct DraNer<Innehåll: View>: View {
         .overlay(alignment: .top) {
             if ladda != nil, visar || drag > 2 {
                 luckan
+                    .offset(y: läge)
+                    .clipped()
             }
         }
         .onScrollGeometryChange(for: CGFloat.self) { (g: ScrollGeometry) -> CGFloat in
             -(g.contentOffset.y + g.contentInsets.top)
         } action: { (_: CGFloat, ny: CGFloat) -> Void in
             drag = max(0, ny)
+            let nyttLäge: CGFloat = visar ? min(0, ny) : 0
+            if nyttLäge != läge { läge = nyttLäge }
             if fingret { nådd = drag >= Self.tröskel }
         }
         .onScrollPhaseChange { (förr: ScrollPhase, nu: ScrollPhase) -> Void in

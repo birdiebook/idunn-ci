@@ -98,13 +98,34 @@ extension PassDetection {
                 r.lowerBound <= p.end && p.start <= r.upperBound
             }
             if rörs { continue }
-            let typ: PassKind? = bastu
+            // BESLUT B194. En period ur knuten där huden når bastuns gräns är bastu: rundorna med promenad och
+            // omklädning emellan ger knuten rörelse, och då gissade typen styrka.
+            let typ: PassKind? = bastu || saunaHot(perMinut, start: p.start, end: p.end, timeZone: timeZone, knot: knot)
                 ? PassKind.bastu
                 : knotKind(perMinut, steps: sekunder, times: tider, start: p.start, end: p.end, knot: knot)
             ut.append(Candidate(startMinute: p.start, endMinute: p.end, kind: typ, elevatedMinutes: p.elevated,
                                 meanReserve: 0))
         }
         return ut
+    }
+
+    /// BESLUT B194 · METOD M69. Den varmaste minuten i `start...end` ligger minst `saunaHeat` grader över dygnets
+    /// hudmedian (dygnet passet börjar i), samma gräns som bastuvägen (B159). `tools/pass_hitta.py` (`bastu_varm`)
+    /// räknar samma sak.
+    static func saunaHot(_ perMinut: [Int: Minute], start: Int, end: Int, timeZone: TimeZone, knot: Knot) -> Bool {
+        guard end >= start else { return false }
+        let dag: Int = dayKey(start, timeZone)
+        var hudar: [Double] = []
+        for (k, m) in perMinut where dayKey(k, timeZone) == dag {
+            if let t = m.skinTemperature { hudar.append(t) }
+        }
+        guard !hudar.isEmpty else { return false }
+        var varmast: Double?
+        for k in start...end {
+            if let t = perMinut[k]?.skinTemperature { varmast = max(varmast ?? t, t) }
+        }
+        guard let v = varmast else { return false }
+        return v - medianOf(hudar) >= knot.saunaHeat
     }
 
     /// BESLUT B159 · METOD M69. Bastun i knuten K3: förhöjda minuter mot dygnets egen nivå (N + `over`) i följder om

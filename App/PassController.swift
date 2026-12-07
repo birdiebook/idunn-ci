@@ -74,6 +74,8 @@ final class PassController: ObservableObject {
     /// till tyst: ett förslag blir ett pass först med `läggTill`.
     @Published private(set) var förslag: [PassDetection.Candidate] = []
     private var förslagPågår = false
+    /// BESLUT B193. En sökning som bads om medan en annan pågick: körs när den är klar, i stället för att tappas.
+    private var förslagIgen = false
     /// Bandets poster från senaste läsningen, för att fylla pulsen i ett tillagt förslag.
     private var förslagsposter: [PassHistory.Reading] = []
     /// De borttagna förslagen (läses i `init`, inte i provet).
@@ -341,8 +343,14 @@ final class PassController: ObservableObject {
     /// Läsningen görs på filkön; ett förslag som tagits bort kommer inte tillbaka.
     func hittaFörslag() {
         // BESLUT B152. Inte medan ett pass går: förslagen läser två dygns rådygn, och passet behöver telefonen.
-        guard !förslagPågår, state.phase != .running else { return }
+        guard state.phase != .running else { return }
+        // BESLUT B193. Pågår en sökning läser den kanske dygnens filer från före det senaste: sök igen efteråt.
+        guard !förslagPågår else {
+            förslagIgen = true
+            return
+        }
         förslagPågår = true
+        förslagIgen = false
         var passen: [Pass] = saved
         if let p = state.pass { passen.append(p) }
         let lager: PassSuggestions.Store = förslagslager
@@ -357,8 +365,45 @@ final class PassController: ObservableObject {
                 guard let self = self else { return }
                 self.förslag = nyast
                 self.förslagsposter = läst.poster
+                self.slåIhopKnuten()
                 self.förslagPågår = false
+                if self.förslagIgen { self.hittaFörslag() }
             }
+        }
+    }
+
+    /// BESLUT B195. Knutens pass som Stress just ritat: de som ligger inom förslagens två dygn och inte rör ett sparat pass,
+    /// ett borttaget förslag eller ett förslag som redan visas läggs till bland förslagen. Stress och Pass utgår då från
+    /// samma upptäckt och kan inte visa olika saker. Bandets poster för bladets tal kommer med nästa `hittaFörslag`; ett
+    /// pass som läggs till utan dem fylls ur historiken (`fillFromHistory`, BESLUT B117).
+    func taEmotKnuten(_ knut: [PassDetection.Candidate]) {
+        senastKnut = knut
+        slåIhopKnuten()
+    }
+
+    /// BESLUT B195. Knutens senaste pass ur Stress, så att en sökning som blir klar efteråt inte tar bort dem.
+    private var senastKnut: [PassDetection.Candidate] = []
+
+    private func slåIhopKnuten() {
+        let knut: [PassDetection.Candidate] = senastKnut
+        let från: Date = Calendar.current.startOfDay(for: Date().addingTimeInterval(-PassForslag.bakåtSekunder))
+        let gräns: Int = Int(från.timeIntervalSince1970) / 60
+        var passen: [Pass] = saved
+        if let p = state.pass { passen.append(p) }
+        var upptaget: [ClosedRange<Int>] = PassSuggestions.excluded(passes: passen, store: förslagslager)
+        for f in förslag { upptaget.append(f.startMinute...max(f.startMinute, f.endMinute)) }
+        var nya: [PassDetection.Candidate] = []
+        for k in knut where k.startMinute >= gräns && k.endMinute >= k.startMinute {
+            let rör: Bool = upptaget.contains { (r: ClosedRange<Int>) -> Bool in
+                r.lowerBound <= k.endMinute && k.startMinute <= r.upperBound
+            }
+            if rör { continue }
+            nya.append(k)
+            upptaget.append(k.startMinute...k.endMinute)
+        }
+        guard !nya.isEmpty else { return }
+        förslag = (förslag + nya).sorted {
+            (a: PassDetection.Candidate, b: PassDetection.Candidate) -> Bool in a.startMinute > b.startMinute
         }
     }
 
@@ -386,6 +431,8 @@ final class PassController: ObservableObject {
         persist(p)
         saved = Self.newestFirst(saved.filter { $0.id != p.id } + [p])
         förslag.removeAll { $0 == f }
+        // BESLUT B195. Ett förslag ur Stress kan sakna bandets poster: pulsen fylls ur historiken.
+        fillFromHistory()
     }
 
     /// Tar bort ett förslag för gott.

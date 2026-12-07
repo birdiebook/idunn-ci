@@ -158,6 +158,9 @@ struct ContentView: View {
             if fas == .active {
                 recorder.refresh()
                 PaslagModell.shared.räkna(summaries: recorder.summaries, passen: PassController.shared.saved)
+                // BESLUT B193. Förslagen letas om ur samma historik som påslaget, så att ett pass som syns i Stress
+                // också föreslås på Pass.
+                PassController.shared.hittaFörslag()
                 // BESLUT B47. Ljudet startar när appen öppnas kl 20–04 och slutar när den öppnas efter 05.
                 SoundListener.shared.appBecameActive()
             }
