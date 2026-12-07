@@ -3,10 +3,10 @@ import Night
 import Sound
 
 /// BESLUT B62 · BESLUT B63 · BESLUT B71 · METOD M18 · METOD M32 · METOD M37 · METOD M50 · METOD M52 · METOD M56
-/// Natten (tryck på kurvan eller på Sömn-ringen): Sömn över kurvan, nattens kurva med axel, stadierna
-/// som fyra brickor mot ditt normala (BESLUT B141), kortet Över natten (HRV, Hudtemp, Andning, Rörelse, Ljud och Slag
-/// för slag), Sömnpoängen med sina tre delar, medelpuls, rörelse och snarkning mot ditt normala, Sömnbehov, Effektivitet med uppvak, Sömnstress,
-/// Regelbundenhet och veckan. Det som hör till spåret H ritas när dess tal finns (BESLUT B65): sömnbehovet och
+/// Natten (tryck på kurvan eller på Sömn-ringen), i ordningen från BESLUT B196: Sömnpoängen med sina tre delar, kortet
+/// Över natten (sex rutor med nattens tal mot ditt normala: HRV, Medelpuls, Andning, Hudtemp, Rörelse och Snarkning),
+/// Sömn över nattens kurva med axel, stadierna som fyra brickor mot ditt normala (BESLUT B141), Sömnbehov,
+/// Effektivitet med uppvak, Sömnstress, Regelbundenhet och veckan. Det som hör till spåret H ritas när dess tal finns (BESLUT B65): sömnbehovet och
 /// sömnbristen sedan H1, poängen sedan H2, stressen när H4 landar. Kortet "Ditt fönster" visas inte (BESLUT B71).
 /// Nattens detaljerade kurva med puls, HRV och andning var för sig nås från listan Nätter på Data (`NightCurveView`).
 ///
@@ -114,6 +114,13 @@ struct NightStack: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            // BESLUT B196. Ordningen: Sömnpoängen överst, sedan Över natten med talen direkt, sedan sömnen med kurvan.
+            // BESLUT B65. Poängen (H2) ritas bara när talet finns.
+            if h.sleepScore != nil {
+                Sektion(text: "Sömnpoäng")
+                poäng.padding(.top, 10).padding(.bottom, 12)
+            }
+            lagerkort.padding(.top, h.sleepScore == nil ? 10 : 0).padding(.bottom, 4)
             // BESLUT B141. Sömnen står över kurvan; ett valt stadium tar dess plats.
             nattHuvud
                 .padding(.top, 10)
@@ -121,16 +128,8 @@ struct NightStack: View {
                 .padding(.horizontal, -16)
                 .padding(.top, 6)
             if harStadietal {
-                brickor.padding(.top, 8)
+                brickor.padding(.top, 8).padding(.bottom, 12)
             }
-            lagerkort.padding(.top, 10).padding(.bottom, 12)
-            // BESLUT B65. Poängen (H2) ritas bara när talet finns.
-            if h.sleepScore != nil {
-                Sektion(text: "Sömnpoäng")
-                poäng.padding(.top, 10).padding(.bottom, 12)
-            }
-            Sektion(text: "Puls, rörelse och ljud")
-            pulsRörelseLjud.padding(.top, 10)
             if h.needHours != nil {
                 Sektion(text: "Sömnbehov")
                 behov.padding(.top, 10)
@@ -234,54 +233,68 @@ struct NightStack: View {
 
     // MARK: Över natten
 
+    /// BESLUT B196. Sex rutor som var och en visar nattens tal mot ditt normala, så att kortet säger något utan att
+    /// trycka; ett tryck öppnar måttet över natten. Medelpulsen öppnar Slag för slag (pulsen slag för slag), som annars
+    /// var en knapp utan tal.
     private var lagerkort: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let hrv: MorningCard.Row? = nr(.hrv)
+        let puls: MorningCard.Row? = nr(.meanHeartRate)
+        let andning: MorningCard.Row? = nr(.breathing)
+        let rörelse: MorningCard.Row? = nr(.movement)
+        let snark: MorningCard.Row? = nr(.snoring)
+        return VStack(alignment: .leading, spacing: 10) {
             Kortrubrik(text: "Över natten")
             HStack(spacing: 8) {
-                lagerlänk(.hrv)
-                lagerlänk(.temp)
-                lagerlänk(.resp)
-            }
-            HStack(spacing: 8) {
-                lagerlänk(.move)
-                lagerlänk(.ljud)
+                lagerlänk(.hrv) {
+                    NattRuta(namn: "HRV", symbol: NightMetric.hrv.symbol, rad: hrv, enhet: "ms", skala: .heltal, bra: 1)
+                }
                 NavigationLink {
                     PoincareView(summary: summary)
                 } label: {
-                    lagerknapp("Slag för slag", "chart.dots.scatter")
+                    NattRuta(namn: "Medelpuls", symbol: "heart", rad: puls, enhet: nil, skala: .heltal, bra: -1)
                 }
                 .buttonStyle(.plain)
+                lagerlänk(.resp) {
+                    NattRuta(namn: "Andning", symbol: NightMetric.resp.symbol, rad: andning, enhet: "/min",
+                             skala: .endecimal, bra: 0)
+                }
+            }
+            HStack(spacing: 8) {
+                lagerlänk(.temp) { hudruta }
+                lagerlänk(.move) {
+                    NattRuta(namn: "Rörelse", symbol: NightMetric.move.symbol, rad: rörelse, enhet: "min",
+                             skala: .heltal, bra: -1)
+                }
+                lagerlänk(.ljud) {
+                    NattRuta(namn: "Snarkning", symbol: NightMetric.ljud.symbol, rad: snark, enhet: "min/h",
+                             skala: .endecimal, bra: -1, utan: summary.sound == nil ? "inget ljud" : nil)
+                }
             }
         }
         .kort()
     }
 
-    private func lagerlänk(_ m: NightMetric) -> some View {
-        NavigationLink {
-            NightMetricScreen(metric: m, summary: summary)
-        } label: {
-            lagerknapp(m.title, m.symbol)
+    /// BESLUT B196. Hudtemperaturen som avvikelse från ditt normala, som på Morgon (METOD M25).
+    private var hudruta: NattRuta {
+        let r: MorningCard.Row? = nr(.skinTemperature)
+        if let r = r, let a = r.deviation, let ref = r.reference {
+            let o: ClosedRange<Double>? = r.range.map { (x: ClosedRange<Double>) -> ClosedRange<Double> in
+                (x.lowerBound - ref)...(x.upperBound - ref)
+            }
+            return NattRuta(namn: "Hudtemp", symbol: NightMetric.temp.symbol, text: Fmt.signedDegrees(a), värde: a,
+                            område: o, skala: .avvikelse, bra: 0)
         }
-        .buttonStyle(.plain)
+        return NattRuta(namn: "Hudtemp", symbol: NightMetric.temp.symbol, rad: r, enhet: nil, skala: .grader, bra: 0)
     }
 
-    private func lagerknapp(_ namn: String, _ symbol: String) -> some View {
-        VStack(spacing: 6) {
-            Image(systemName: symbol)
-                .font(.system(size: 18, weight: .regular))
-                .foregroundStyle(Tema.accent)
-                .frame(height: 20)
-            Text(namn)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Tema.text)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+    private func lagerlänk<Inre: View>(_ m: NightMetric, @ViewBuilder _ inre: () -> Inre) -> some View {
+        let innehåll: Inre = inre()
+        return NavigationLink {
+            NightMetricScreen(metric: m, summary: summary)
+        } label: {
+            innehåll
         }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 6)
-        .frame(maxWidth: .infinity)
-        .background(Tema.card2, in: RoundedRectangle(cornerRadius: 10))
-        .contentShape(Rectangle())
+        .buttonStyle(.plain)
     }
 
     // MARK: Sömnpoäng (spåret H, H2)
@@ -449,37 +462,6 @@ struct NightStack: View {
         }
         .opacity(valt == nil || vald ? 1 : 0.4)
         .contentShape(Rectangle())
-    }
-
-    private var pulsRörelseLjud: some View {
-        let medel: MorningCard.Row? = nr(.meanHeartRate)
-        let rörelse: MorningCard.Row? = nr(.movement)
-        let snark: MorningCard.Row? = nr(.snoring)
-        return VStack(spacing: 0) {
-            BandRad(namn: "Medelpuls", text: medel.map { (r: MorningCard.Row) -> String in Fmt.num(r.value) },
-                    värde: medel?.value, område: medel?.range, axel: medel?.track, bra: -1, skala: .heltal)
-            länk(.move) {
-                BandRad(namn: "Rörelse", text: rörelse.map { (r: MorningCard.Row) -> String in Fmt.num(r.value) + " min" },
-                        värde: rörelse?.value, område: rörelse?.range, axel: rörelse?.track, bra: -1, skala: .heltal,
-                        vidare: true)
-            }
-            länk(.ljud) {
-                BandRad(namn: "Snarkning", text: snark.map { (r: MorningCard.Row) -> String in Fmt.num(r.value, 1) },
-                        värde: snark?.value, område: snark?.range, axel: snark?.track, bra: -1, skala: .endecimal,
-                        vidare: true, sista: true)
-            }
-        }
-        .radkort()
-    }
-
-    @ViewBuilder private func länk<Inre: View>(_ m: NightMetric, @ViewBuilder _ inre: () -> Inre) -> some View {
-        let innehåll: Inre = inre()
-        NavigationLink {
-            NightMetricScreen(metric: m, summary: summary)
-        } label: {
-            innehåll
-        }
-        .buttonStyle(.plain)
     }
 
     // MARK: Sömnbehov (spåret H)
@@ -807,6 +789,94 @@ struct Fördelning: View {
 /// BESLUT B141 · METOD M52. En tunn remsa för ett stadium: ditt normala område som ett ljusare fält och natten som ett
 /// streck i stadiets färg, båda i minuter. Skalan går från noll till det största av områdets övre kant gånger 1,5 och natten gånger 1,1, så att
 /// området hamnar ungefär mitt i och natten alltid syns. Utan område ritas bara spåret och strecket.
+/// BESLUT B196. En ruta i Över natten: måttets namn, nattens tal (färgat som på Morgon när det ligger utanför ditt
+/// normala: gult åt det sämre hållet, blått åt det andra, `BandRad`) och ditt normala område under. Utan område står
+/// "normalt om n nätter" inte här: rutan säger bara "inget normalt än".
+struct NattRuta: View {
+    let namn: String
+    let symbol: String
+    var text: String?
+    var värde: Double?
+    var område: ClosedRange<Double>?
+    let skala: Skala
+    /// 1 när högre är bättre, −1 när lägre är bättre, 0 när ingen riktning är bättre.
+    let bra: Int
+    /// Varför talet saknas, när det finns ett skäl ("inget ljud").
+    var utan: String? = nil
+
+    init(namn: String, symbol: String, text: String?, värde: Double?, område: ClosedRange<Double>?, skala: Skala,
+         bra: Int, utan: String? = nil) {
+        self.namn = namn
+        self.symbol = symbol
+        self.text = text
+        self.värde = värde
+        self.område = område
+        self.skala = skala
+        self.bra = bra
+        self.utan = utan
+    }
+
+    /// Ur en rad på Morgon: talet med skalans form och enheten efter ett mellanslag.
+    init(namn: String, symbol: String, rad: MorningCard.Row?, enhet: String?, skala: Skala, bra: Int,
+         utan: String? = nil) {
+        self.init(namn: namn, symbol: symbol,
+                  text: rad.map { (r: MorningCard.Row) -> String in
+                      skala.text(r.value) + (enhet.map { (e: String) -> String in " " + e } ?? "")
+                  },
+                  värde: rad?.value, område: rad?.range, skala: skala, bra: bra, utan: utan)
+    }
+
+    private var färg: Color {
+        guard let v = värde, let o = område, !skala.inom(v, o) else { return Tema.text }
+        if bra == 0 { return Tema.accent }
+        return (v > o.upperBound) != (bra > 0) ? Tema.yellow : Tema.accent
+    }
+
+    private var undertext: String {
+        if text == nil { return utan ?? "ingen mätning" }
+        guard let o = område else { return "inget normalt än" }
+        let (a, b): (String, String) = skala.kanter(o)
+        return a == b ? "normalt " + a : "normalt " + a + "–" + b
+    }
+
+    var body: some View {
+        let delar: [Substring] = (text ?? "–").split(separator: " ", maxSplits: 1)
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 4) {
+                Image(systemName: symbol)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Tema.accent)
+                Text(namn)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Tema.dim)
+                Spacer(minLength: 0)
+                Text("›").font(.system(size: 11)).foregroundStyle(Tema.faint)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(delar.first.map(String.init) ?? "–")
+                    .font(Tema.mono(20, .bold))
+                    .foregroundStyle(text == nil ? Tema.faint : färg)
+                if delar.count > 1 {
+                    Text(String(delar[1]))
+                        .font(.system(size: 10))
+                        .foregroundStyle(Tema.dim)
+                }
+            }
+            Text(undertext)
+                .font(.system(size: 10))
+                .foregroundStyle(Tema.faint)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Tema.card2, in: RoundedRectangle(cornerRadius: 10))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct Normalremsa: View {
     let värde: Double?
     let område: ClosedRange<Double>?
