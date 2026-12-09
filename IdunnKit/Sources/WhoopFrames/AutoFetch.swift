@@ -12,6 +12,9 @@ public enum AutoFetch {
     public struct Config: Equatable, Sendable {
         /// **antagande**. En timmes historik hämtades hel på 18 s (PLAN.md A3, mätt 2026-11-11).
         public var interval: TimeInterval = 3600
+        /// BESLUT B198. Medan appen är i förgrunden räcker så här lång tid sedan förra hämtningen, så att Stress och
+        /// dagens tal visar det senaste när användaren tittar. **antagande**: tio minuters historik hämtas på några sekunder.
+        public var foregroundInterval: TimeInterval = 600
         /// En återanslutning hämtar bara om förra hämtningen slutade minst så här länge sedan.
         public var afterConnect: TimeInterval = 300
         /// **antagande**. Efter ett stopp (tappat band, tystnad, sparfel) försöker den igen efter så här länge.
@@ -28,6 +31,7 @@ public enum AutoFetch {
         case first = "första"
         case connected = "anslutning"
         case interval = "timme"
+        case foreground = "förgrund"
         case retry = "nytt försök"
     }
 
@@ -62,8 +66,9 @@ public enum AutoFetch {
     /// - `bandReady`: bandet anslutet och historiken och svaren prenumererade.
     /// - `busy`: en hämtning eller ett IMU-prov pågår (BESLUT B53).
     /// - `justConnected`: tjänsterna blev klara just nu, efter en anslutning.
+    /// - `foreground`: appen syns på skärmen (BESLUT B198); då hämtas det oftare.
     public static func decide(enabled: Bool, bandReady: Bool, busy: Bool, justConnected: Bool, now: Date,
-                              state: State, config: Config = Config()) -> Reason? {
+                              state: State, config: Config = Config(), foreground: Bool = false) -> Reason? {
         guard enabled, bandReady, !busy else { return nil }
         // En hämtning som började efter förra slutet och aldrig slutade: appen dödades mitt i.
         if let start = state.lastStart, state.lastEnd.map({ (e: Date) -> Bool in start > e }) ?? true {
@@ -76,6 +81,8 @@ public enum AutoFetch {
             return sedan >= vänta ? .retry : nil
         }
         if justConnected && sedan >= config.afterConnect { return .connected }
-        return sedan >= config.interval ? .interval : nil
+        if sedan >= config.interval { return .interval }
+        if foreground && sedan >= config.foregroundInterval { return .foreground }
+        return nil
     }
 }

@@ -51,6 +51,8 @@ final class PaslagModell: ObservableObject {
         let harBandnatt: Bool = summaries.contains { (s: NightSummary) -> Bool in s.origin == .k18 }
         if !harBandnatt {
             if !pågår { läge = .väntar }
+            // BESLUT B198. Utan påslag letas förslagen här, eftersom de annars letas när påslaget räknats klart.
+            PassController.shared.hittaFörslag()
             return
         }
         if pågår {
@@ -321,10 +323,23 @@ enum PaslagRakning {
     /// per granne; läsaren tar dessutom med ett dygn på var sida). Tre dygn är ungefär 16 MB sekunder i minnet.
     static let dygnPerSvep: Int = 3
 
-    /// Dygnets cache om den räknades minst ett dygn efter dygnets slut (då är dygnet färdigt), annars `nil`.
-    private static func färdigCache(dag: Int, slut: Int, mapp: URL?) -> PaslagDygnCache? {
+    /// Dygnets cache om dygnet är färdigt, annars `nil`. Färdigt är det när cachen räknades minst ett dygn efter dygnets
+    /// slut, eller (BESLUT B198) när den räknades efter slutet och bandets minuter når fram till slutet: bandet lämnar sin
+    /// historik i tidsordning, så när minuterna efter midnatt har hämtats kommer inget mer till det dygnet. Då läses
+    /// gårdagen inte om vid varje räkning, och bara dagen som pågår läses.
+    static func färdigCache(dag: Int, slut: Int, mapp: URL?) -> PaslagDygnCache? {
         guard let g = gammalCache(dag: dag, mapp: mapp) else { return nil }
-        return g.byggd >= slut + 86400 ? g : nil
+        return ärFärdig(g, slut: slut) ? g : nil
+    }
+
+    /// BESLUT B198. Hur nära dygnets slut (sekunder) den sista minuten ska ligga för att dygnet ska räknas som helt.
+    static let färdigMarginal: Int = 15 * 60
+
+    /// BESLUT B198. Regeln ovan, ren, för testerna.
+    static func ärFärdig(_ g: PaslagDygnCache, slut: Int) -> Bool {
+        if g.byggd >= slut + 86400 { return true }
+        guard g.byggd >= slut, let sista = g.minut.last else { return false }
+        return sista * 60 >= slut - färdigMarginal
     }
 
     /// Dygnets cache hur gammal den än är (används när en ny läsning inte gav några sekunder).

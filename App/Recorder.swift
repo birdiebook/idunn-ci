@@ -447,8 +447,11 @@ final class Recorder: NSObject, ObservableObject {
         guard force || justConnected || nu.timeIntervalSince(autoConsideredAt) >= 20 else { return }
         autoConsideredAt = nu
         let redo: Bool = band?.state == .connected && listening.contains("fd4b0003") && listening.contains("fd4b0005")
+        // BESLUT B198. I förgrunden hämtas det var tionde minut, så att Stress visar det senaste.
+        let förgrund: Bool = UIApplication.shared.applicationState == .active
         guard let skäl = AutoFetch.decide(enabled: utanWhoop, bandReady: redo, busy: fetching || imu.isArmed,
-                                          justConnected: justConnected, now: nu, state: autoState) else { return }
+                                          justConnected: justConnected, now: nu, state: autoState,
+                                          foreground: förgrund) else { return }
         startFetch(automatic: skäl)
     }
 

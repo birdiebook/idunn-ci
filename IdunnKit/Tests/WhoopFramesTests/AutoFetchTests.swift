@@ -30,6 +30,24 @@ final class AutoFetchTests: XCTestCase {
         XCTAssertNil(beslut(slutad(2 * 3600), upptagen: true), "en hämtning eller ett IMU-prov pågår")
     }
 
+    // BESLUT B198. I förgrunden räcker tio minuter; i bakgrunden gäller timmen som förut.
+    func testIFörgrundenVarTiondeMinut() {
+        func f(_ s: AutoFetch.State, ansluten: Bool = false) -> AutoFetch.Reason? {
+            AutoFetch.decide(enabled: true, bandReady: true, busy: false, justConnected: ansluten, now: t0, state: s,
+                             foreground: true)
+        }
+        XCTAssertNil(f(slutad(9 * 60)))
+        XCTAssertEqual(f(slutad(10 * 60)), .foreground)
+        XCTAssertEqual(f(slutad(2 * 3600)), .interval, "timmen gäller först")
+        XCTAssertNil(beslut(slutad(30 * 60)), "i bakgrunden väntar den timmen ut")
+        XCTAssertNil(AutoFetch.decide(enabled: false, bandReady: true, busy: false, justConnected: false, now: t0,
+                                      state: slutad(3600), foreground: true), "reglaget av")
+        var stoppad = AutoFetch.State()
+        stoppad.started(at: t0.addingTimeInterval(-200))
+        stoppad.ended(at: t0.addingTimeInterval(-180), .stopped(.otherApp(command: 0x23)))
+        XCTAssertNil(f(stoppad), "efter Whoop-appen väntar den som förut")
+    }
+
     func testFörstaGångenHämtarDirekt() {
         XCTAssertEqual(beslut(AutoFetch.State()), .first)
     }

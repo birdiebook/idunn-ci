@@ -123,9 +123,8 @@ struct ContentView: View {
         .onReceive(recorder.$fetching) { (pågår: Bool) -> Void in
             if !pågår {
                 PassController.shared.fillFromHistory()
-                // BESLUT B121. Ny historik kan ge nya förslag.
-                PassController.shared.hittaFörslag()
-                // BESLUT B174. Och påslaget.
+                // BESLUT B174. Och påslaget. BESLUT B198: förslagen letas när påslaget räknats klart (B195), inte här
+                // också, nu när hämtningen går var tionde minut i förgrunden.
                 PaslagModell.shared.räkna(summaries: recorder.summaries, passen: PassController.shared.saved)
             }
         }
@@ -161,10 +160,8 @@ struct ContentView: View {
             }
             if fas == .active {
                 recorder.refresh()
+                // BESLUT B193 · B198. Förslagen letas om när påslaget räknats klart (B195), ur samma historik.
                 PaslagModell.shared.räkna(summaries: recorder.summaries, passen: PassController.shared.saved)
-                // BESLUT B193. Förslagen letas om ur samma historik som påslaget, så att ett pass som syns i Stress
-                // också föreslås på Pass.
-                PassController.shared.hittaFörslag()
                 // BESLUT B47. Ljudet startar när appen öppnas kl 20–04 och slutar när den öppnas efter 05.
                 SoundListener.shared.appBecameActive()
             }
