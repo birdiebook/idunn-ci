@@ -176,6 +176,8 @@ struct PaslagMärke: Equatable {
     var slut: Int
     var namn: String
     var symbol: String
+    /// BESLUT B197. Knutens pass som inte är sparat: ett förslag.
+    var förslag: Bool = false
 }
 
 enum PaslagFiler {
@@ -485,8 +487,10 @@ enum PaslagRakning {
             }
             for k in c.pass where k.slut >= k.start {
                 let typ: PassKind? = k.typ.flatMap { (t: String) -> PassKind? in PassKind(rawValue: t) }
+                // BESLUT B197. Ett förslag utan typ får frågetecknet, som på kortet Hittat i bandet.
                 knutens.append(PaslagMärke(start: k.start, slut: k.slut, namn: typ?.displayName ?? "Pass",
-                                           symbol: PassFormat.symbol(typ)))
+                                           symbol: typ.map { (t: PassKind) -> String in PassFormat.symbol(t) } ?? "questionmark",
+                                           förslag: true))
                 u.knutPass.append(PassDetection.Candidate(startMinute: k.start, endMinute: k.slut, kind: typ,
                                                           elevatedMinutes: 0, meanReserve: 0))
             }
@@ -574,7 +578,8 @@ enum PaslagRakning {
             let sömn: ClosedRange<Int> = start...max(start, golv(natt.off, 60))
             var inom: [PaslagDag.Passmärke] = []
             for m in märken where m.slut >= start && m.start <= slut {
-                inom.append(PaslagDag.Passmärke(start: m.start, slut: m.slut, namn: m.namn, symbol: m.symbol))
+                inom.append(PaslagDag.Passmärke(start: m.start, slut: m.slut, namn: m.namn, symbol: m.symbol,
+                                                förslag: m.förslag))
             }
             let zon: Int = utcOffset(d == idag ? nu : natt.off)
             if let x = PaslagDag.ur(curve: kurva, dag: WakeDay(daysSince1970: d), start: start, slut: slut,

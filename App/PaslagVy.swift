@@ -24,6 +24,8 @@ struct PaslagDag: Equatable {
         let namn: String?
         /// BESLUT B174 · BESLUT B188. Passlistans symbol för typen (`PassFormat.symbol`), som ritas i stället för namnet.
         var symbol: String? = nil
+        /// BESLUT B197. Ett pass som knuten hittade men som inte är sparat: ett förslag, som får vika för de sparade.
+        var förslag: Bool = false
     }
 
     let dag: WakeDay
@@ -398,14 +400,17 @@ struct PaslagKurva: View {
         // står bara för ett pass utan symbol, och ryms det inte dess första bokstav.
         // BESLUT B191. Symbolerna 16 pt (var 11), namnen 11 pt.
         // BESLUT B189. Sömnen får en måne på samma rad, utan streck (den tonade ytan visar redan hur länge).
-        var fri: CGFloat = 0
+        // BESLUT B197. De sparade passen och sömnen får sina symboler först; ett förslag (knutens pass, inte sparat) ritas
+        // svagare och får en symbol bara där det finns plats kvar, så att ett förslag aldrig tar platsen från ett sparat pass.
+        var upptagna: [ClosedRange<CGFloat>] = []
         let sömnmärken: [(PaslagDag.Passmärke, Bool)] = dag.sömn.map { (r: ClosedRange<Int>) -> (PaslagDag.Passmärke, Bool) in
             (PaslagDag.Passmärke(start: r.lowerBound, slut: r.upperBound, namn: nil, symbol: "moon"), true)
         }
         let märken: [(PaslagDag.Passmärke, Bool)] = (dag.pass.map { (m: PaslagDag.Passmärke) -> (PaslagDag.Passmärke, Bool) in
             (m, false)
         } + sömnmärken).sorted { (x: (PaslagDag.Passmärke, Bool), y: (PaslagDag.Passmärke, Bool)) -> Bool in
-            x.0.start < y.0.start
+            if x.0.förslag != y.0.förslag { return !x.0.förslag }
+            return x.0.start < y.0.start
         }
         for (m, ärSömn) in märken {
             if m.slut < dag.start || m.start > dag.slut { continue }
@@ -413,20 +418,22 @@ struct PaslagKurva: View {
             let b: CGFloat = xv(Double(min(m.slut, dag.slut) + 1))
             if !ärSömn {
                 let rect: CGRect = CGRect(x: a, y: 21, width: max(3, b - a), height: 3)
-                ctx.fill(Path(roundedRect: rect, cornerRadius: 1.5), with: .color(Tema.text))
+                ctx.fill(Path(roundedRect: rect, cornerRadius: 1.5),
+                         with: .color(m.förslag ? Tema.dim.opacity(0.6) : Tema.text))
             }
-            /// Platsen för något `w` brett mitt över passet, inom ritytan; `nil` när det skulle krocka med det förra.
+            /// Platsen för något `w` brett mitt över passet, inom ritytan; `nil` när det skulle krocka med ett redan ritat.
             func mitt(_ w: CGFloat) -> CGFloat? {
                 let x: CGFloat = min(max((a + b) / 2, pl + w / 2), W - pr - w / 2)
-                guard x - w / 2 >= fri + 2 else { return nil }
-                fri = x + w / 2
+                let här: ClosedRange<CGFloat> = (x - w / 2 - 2)...(x + w / 2 + 2)
+                guard !upptagna.contains(where: { (r: ClosedRange<CGFloat>) -> Bool in r.overlaps(här) }) else { return nil }
+                upptagna.append(här)
                 return x
             }
             if let sym = m.symbol, !sym.isEmpty {
                 let w: CGFloat = 16
                 guard let x = mitt(w) else { continue }
                 var bild: GraphicsContext.ResolvedImage = ctx.resolve(Image(passSymbol: sym))
-                bild.shading = .color(Tema.dim)
+                bild.shading = .color(m.förslag ? Tema.dim.opacity(0.6) : Tema.dim)
                 let sida: CGFloat = max(bild.size.width, bild.size.height, 1)
                 let faktor: CGFloat = w / sida
                 let bw: CGFloat = bild.size.width * faktor

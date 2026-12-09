@@ -609,6 +609,11 @@ struct MorningCardStack: View {
             if !passen.isEmpty {
                 MorgonPassRader(passen: passen, pass: morgonPass).padding(.bottom, 12)
             }
+            // BESLUT B197. Pass som bandet hittat den dagen, som förslag att lägga till eller ta bort.
+            let förslagen: [PassDetection.Candidate] = morgonPass.förslag(dag: card.day.daysSince1970)
+            if !förslagen.isEmpty {
+                MorgonForslag(förslag: förslagen, actions: morgonPass.actions).padding(.bottom, 12)
+            }
             // BESLUT B173 · BESLUT B186. Stressen: dygnets kurva, bara när den finns (B65), under Ikväll.
             if let p = paslag[card.day] {
                 NavigationLink {
