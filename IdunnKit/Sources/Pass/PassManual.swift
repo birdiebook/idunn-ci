@@ -60,8 +60,9 @@ public enum PassManual {
     }
 
     /// Reglerna: Stopp efter Start, Stopp högst nu, längd högst `maxDurationSeconds`, Start högst `maxAgeSeconds`
-    /// bakåt, och ingen överlappning med ett pass som finns (Start till efterperiodens slut, samma tider som
-    /// förslagen stängs ute av, `PassSuggestions.excluded`). `nil` när allt är i sin ordning.
+    /// bakåt, och ingen överlappning med ett pass som finns: passens egna tider (Start till Stopp) får inte dela en minut.
+    /// Efterperioderna räknas inte (BESLUT B199): ett pass får börja direkt efter ett annat, som dusch efter bastu.
+    /// `nil` när allt är i sin ordning.
     public static func problem(start: Date, stop: Date, now: Date, existing: [Pass]) -> Problem? {
         let a: Date = wholeMinute(start)
         let b: Date = wholeMinute(stop)
@@ -69,24 +70,24 @@ public enum PassManual {
         if b > now { return .stopInFuture }
         if b.timeIntervalSince(a) > maxDurationSeconds { return .tooLong }
         if now.timeIntervalSince(a) > maxAgeSeconds { return .tooOld }
-        let från: Int = Int(a.timeIntervalSince1970) / 60
-        let till: Int = Int(b.addingTimeInterval(PassRules.afterSeconds).timeIntervalSince1970) / 60
-        let upptagna: [ClosedRange<Int>] = PassSuggestions.excluded(passes: existing, store: PassSuggestions.Store())
-        for r in upptagna where r.lowerBound <= till && r.upperBound >= från {
-            return .overlaps
+        for p in existing {
+            // Ett pass som pågår har inget Stopp än: det räknas till nu.
+            let pSlut: Date = max(p.start, p.stop ?? now)
+            if a < pSlut && b > p.start { return .overlaps }
         }
         return nil
     }
 
-    /// Passet som sparas: tiderna i hela minuter, efterperioden stängd efter `PassRules.afterSeconds`, märkningen
-    /// (`PassEdit.apply`), märkt som tillagt för hand, och pulsen fylld ur `readings` (kan vara tom: då fylls den
-    /// senare, BESLUT B117).
+    /// Passet som sparas: tiderna i hela minuter, efterperioden stängd efter `PassRules.afterSeconds` eller där nästa pass
+    /// i `existing` börjar om det kommer före (BESLUT B199), märkningen (`PassEdit.apply`), märkt som tillagt för hand,
+    /// och pulsen fylld ur `readings` (kan vara tom: då fylls den senare, BESLUT B117).
     public static func pass(start: Date, stop: Date, label: PassLabel, readings: [PassHistory.Reading] = [],
-                            id: UUID = UUID()) -> Pass {
+                            existing: [Pass] = [], id: UUID = UUID()) -> Pass {
         let a: Date = wholeMinute(start)
         let b: Date = max(a, wholeMinute(stop))
         var p = Pass(id: id, start: a, stop: b)
-        p.afterEnd = b.addingTimeInterval(PassRules.afterSeconds)
+        let nästa: Date? = existing.map { (q: Pass) -> Date in q.start }.filter { (t: Date) -> Bool in t >= b }.min()
+        p.afterEnd = min(b.addingTimeInterval(PassRules.afterSeconds), nästa ?? .distantFuture)
         PassEdit.apply(label, to: &p)
         p.addedByHand = true
         return PassHistory.fill(p, readings: readings)

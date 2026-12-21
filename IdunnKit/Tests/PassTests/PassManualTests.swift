@@ -100,10 +100,38 @@ final class PassManualTests: XCTestCase {
         XCTAssertEqual(prova(-20, 5), .overlaps)      // slutar inne i passet
         XCTAssertEqual(prova(10, 20), .overlaps)      // mitt i
         XCTAssertEqual(prova(-10, 60), .overlaps)     // omsluter
-        XCTAssertEqual(prova(35, 50), .overlaps)      // starten i efterperioden
-        XCTAssertEqual(prova(-50, -9), .overlaps)     // den nya efterperioden på tio minuter når in i passet
-        XCTAssertNil(prova(-60, -20))                 // före, och den nya efterperioden slutar före passet
+        XCTAssertEqual(prova(29, 50), .overlaps)      // börjar en minut före stoppet
+        XCTAssertNil(prova(-60, -20))                 // före
         XCTAssertNil(prova(41, 70))                   // efter den befintliga efterperioden
+        // BESLUT B199: efterperioderna räknas inte. Ett pass får sluta minuten innan ett annat börjar (felet från
+        // telefonen: stopp 12:34 mot ett pass 12:35 fälldes av den nya efterperioden), och börja i ett annat
+        // pass efterperiod (dusch direkt efter bastu).
+        XCTAssertNil(prova(-50, -1))                  // slutar minuten innan
+        XCTAssertNil(prova(-50, 0))                   // slutar när passet börjar
+        XCTAssertNil(prova(35, 50))                   // börjar i efterperioden
+        XCTAssertNil(prova(30, 50))                   // börjar när passet stoppar
+    }
+
+    func testEttPassSomPågårRäknasTillNu() {
+        let a: Date = nu.addingTimeInterval(-1800)
+        let pågår = Pass(start: a)
+        XCTAssertEqual(PassManual.problem(start: a.addingTimeInterval(-600), stop: nu, now: nu, existing: [pågår]),
+                       .overlaps)
+        XCTAssertNil(PassManual.problem(start: a.addingTimeInterval(-3600), stop: a, now: nu, existing: [pågår]))
+    }
+
+    func testEfterperiodenSlutarDärNästaPassBörjar() {
+        let a: Date = nu.addingTimeInterval(-3 * 3600)
+        let nästa = Pass(start: a.addingTimeInterval(minuter(61)), stop: a.addingTimeInterval(minuter(90)),
+                         kind: .dusch)
+        let tidigare = Pass(start: a.addingTimeInterval(minuter(-90)), stop: a.addingTimeInterval(minuter(-60)))
+        let p: Pass = PassManual.pass(start: a, stop: a.addingTimeInterval(3600), label: PassLabel(kind: .bastu),
+                                      existing: [tidigare, nästa])
+        XCTAssertEqual(p.afterEnd, nästa.start)
+        // Utan pass efter: tio minuter som förut.
+        let ensam: Pass = PassManual.pass(start: a, stop: a.addingTimeInterval(3600), label: PassLabel(kind: .bastu),
+                                          existing: [tidigare])
+        XCTAssertEqual(ensam.afterEnd, a.addingTimeInterval(3600 + PassRules.afterSeconds))
     }
 
     func testPassetByggsOchMärksSomTillagtForHand() throws {

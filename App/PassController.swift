@@ -189,7 +189,7 @@ final class PassController: ObservableObject {
             problem = fel.message
             return
         }
-        let p: Pass = PassManual.pass(start: start, stop: stopp, label: label)
+        let p: Pass = PassManual.pass(start: start, stop: stopp, label: label, existing: passen)
         persist(p)
         saved = Self.newestFirst(saved.filter { $0.id != p.id } + [p])
         fillFromHistory()
