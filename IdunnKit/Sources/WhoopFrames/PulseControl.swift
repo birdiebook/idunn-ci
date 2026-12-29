@@ -9,21 +9,37 @@ import HeartRate
 ///
 /// **Mätt på bandet (METOD M48, BESLUT B118):** paketet är 20 byte långt (inre del) och har inte historikens
 /// posthuvud. Pulsen ligger i **i8** (u8, bpm); talen bakom mätningen står i METOD M48. Den tidigare platsen i17
-/// (Whoop 4:s, antagen) bar aldrig en puls. Var RR ligger i paketet är inte känt: RR läses inte.
+/// (Whoop 4:s, antagen) bar aldrig en puls. Bandets sekund ligger i **i2** (u32 LE), antalet slag i **i9** (0–4) och
+/// slagen från **i10** (u16 LE, ms), samma tal som historikens post för samma sekund (**mätt**, BESLUT B201).
 public enum RealtimePulse {
     public static let packetType: UInt8 = 40
     /// METOD M48. Pulsens plats (inre offset). **mätt**.
     public static let bpmOffset = 8
+    /// METOD M48. Bandets sekund, antalet slag och det första slaget. **mätt**.
+    public static let timeOffset = 2
+    public static let countOffset = 9
+    public static let beatsOffset = 10
+    /// METOD M48. Så många slag ryms, som i historiken.
+    public static let maxBeats = 4
     /// METOD M48. **antagande**: en puls utanför är inte en puls (ingen kontakt).
     public static let bpmRange = 25...230
 
     /// Pulsen ur ett helt paket av typ 40, eller `nil` om paketet inte är det
-    /// eller pulsen inte är rimlig. Utan RR (platsen är inte känd).
+    /// eller pulsen inte är rimlig. Slagen är tomma när antalet inte är 0–4 eller paketet är för kort för dem.
     public static func measurement(inner: [UInt8]) -> HeartRateMeasurement? {
         guard inner.count > bpmOffset, inner[0] == packetType else { return nil }
         let bpm = Int(inner[bpmOffset])
         guard bpmRange.contains(bpm) else { return nil }
-        return HeartRateMeasurement(bpm: bpm)
+        func u16(_ i: Int) -> Int { Int(inner[i]) | Int(inner[i + 1]) << 8 }
+        var slag: [Double] = []
+        if inner.count > countOffset {
+            let n = Int(inner[countOffset])
+            if n <= maxBeats, inner.count >= beatsOffset + 2 * n {
+                slag = (0..<n).map { (k: Int) -> Double in Double(u16(beatsOffset + 2 * k)) }
+            }
+        }
+        let tid: Int = u16(timeOffset) | u16(timeOffset + 2) << 16
+        return HeartRateMeasurement(bpm: bpm, rrMilliseconds: slag, bandTime: tid > 0 ? tid : nil)
     }
 }
 

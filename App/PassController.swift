@@ -498,6 +498,8 @@ final class PassController: ObservableObject {
 
     private func beginMeasuring() {
         if !pulseOn {
+            // BESLUT B200. Nuläget lämnar över pulsen till passet.
+            NulägeModell.shared.lämnaTillPass()
             pulseOn = true
             Recorder.shared.onPulse = { [weak self] m, tid in self?.received(m, at: tid) }
             Recorder.shared.startPulse()

@@ -2,6 +2,7 @@ import SwiftUI
 import Combine
 import Journal
 import Markers
+import Night
 import Pass
 import SleepNeed
 
@@ -29,6 +30,8 @@ struct ContentView: View {
     @State private var sparadePass: [Pass] = PassController.shared.saved
     /// BESLUT B197. Förslagen ur bandet, till Morgon.
     @State private var passförslag: [PassDetection.Candidate] = PassController.shared.förslag
+    /// BESLUT B200. Nulägets mätningar till Morgon. Hålls här som passen: modellen ändras varje sekund medan den mäter.
+    @State private var nulägen: [SpotCheck] = NulägeModell.shared.mätningar
     @ObservedObject private var konditionModell = KonditionModell.shared
 
     /// BESLUT B130. Uppvakningsdagen morgonens fråga gäller, eller `nil` när den inte visas.
@@ -53,6 +56,7 @@ struct ContentView: View {
         TabView(selection: $flik) {
             MorningCardView()
                 .environment(\.paslag, paslagModell.sidor)
+                .environment(\.nuläge, NulägeIdag(mätningar: nulägen))
                 // BESLUT B187. Dagens pass på Morgon, med samma knappar som fliken Pass.
                 .environment(\.morgonPass, MorgonPass(saved: sparadePass,
                                                        maxpuls: konditionModell.maxpulsUnderlag?.bpm,
@@ -112,6 +116,7 @@ struct ContentView: View {
             // BESLUT B117 · METOD M68. Nätterna lästes om, alltså har dygnens filer ändrats: pass som väntar på
             // bandets historik fylls.
             PassController.shared.fillFromHistory()
+            NulägeModell.shared.fyll()
             // BESLUT B121. Förslagen letas om ur samma historik.
             PassController.shared.hittaFörslag()
             // BESLUT B174. Påslaget räknas om ur samma historik (och vid start, ur `initial`).
@@ -123,6 +128,7 @@ struct ContentView: View {
         .onReceive(recorder.$fetching) { (pågår: Bool) -> Void in
             if !pågår {
                 PassController.shared.fillFromHistory()
+                NulägeModell.shared.fyll()
                 // BESLUT B174. Och påslaget. BESLUT B198: förslagen letas när påslaget räknats klart (B195), inte här
                 // också, nu när hämtningen går var tionde minut i förgrunden.
                 PaslagModell.shared.räkna(summaries: recorder.summaries, passen: PassController.shared.saved)
@@ -134,6 +140,7 @@ struct ContentView: View {
             sparadePass = p
         }
         .onReceive(PassController.shared.$förslag) { (f: [PassDetection.Candidate]) -> Void in passförslag = f }
+        .onReceive(NulägeModell.shared.$mätningar) { (m: [SpotCheck]) -> Void in nulägen = m }
         // BESLUT B110 · METOD M62. Mätningarna av VO2 max räknas om ur de sparade passen när de ändras.
         .onReceive(PassController.shared.$saved) { (pass: [Pass]) -> Void in
             KonditionModell.shared.sätt(pass: pass)
@@ -160,6 +167,7 @@ struct ContentView: View {
             }
             if fas == .active {
                 recorder.refresh()
+                NulägeModell.shared.fyll()
                 // BESLUT B193 · B198. Förslagen letas om när påslaget räknats klart (B195), ur samma historik.
                 PaslagModell.shared.räkna(summaries: recorder.summaries, passen: PassController.shared.saved)
                 // BESLUT B47. Ljudet startar när appen öppnas kl 20–04 och slutar när den öppnas efter 05.

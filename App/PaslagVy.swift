@@ -695,7 +695,10 @@ struct PaslagMatare: View {
     private static let start: Double = 150
     private static let svep: Double = 240
 
-    private var nivå: String {
+    private var nivå: String { Self.nivå(värde) }
+
+    /// Nivåns namn; också i Nuläge (BESLUT B201).
+    static func nivå(_ värde: Double) -> String {
         switch Paslag.level(värde) {
         case .calm: return "Låg"
         case .elevated: return "Medel"

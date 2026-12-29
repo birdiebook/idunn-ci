@@ -33,12 +33,15 @@ public struct HeartRateMeasurement: Equatable, Sendable {
     /// METOD M15. Flaggbyten som den kom, för diagnosen: vilka fält bandet
     /// säger att notisen bär. `nil` när notisen inte är tolkad ur byte.
     public var flags: UInt8?
+    /// METOD M48. Bandets egen sekund (Unix) för provet, ur realtidspaketet. `nil` för 2A37, som inte bär någon tid.
+    public var bandTime: Int?
 
     /// METOD M1. Enheten för RR i 2A37: 1/1024 s.
     public static let rrUnitsPerSecond = 1024.0
 
     public init(bpm: Int, sensorContact: SensorContact? = nil, rrMilliseconds: [Double] = [],
-                flags: UInt8? = nil) {
+                flags: UInt8? = nil, bandTime: Int? = nil) {
+        self.bandTime = bandTime
         self.bpm = bpm
         self.sensorContact = sensorContact
         self.rrMilliseconds = rrMilliseconds

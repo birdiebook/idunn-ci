@@ -55,21 +55,26 @@ enum PassHistorik {
         let slut: Date = pass.afterEnd ?? pass.stop ?? pass.start
         let från: Date = pass.start.addingTimeInterval(-marginal)
         let till: Date = slut.addingTimeInterval(marginal)
-        let zon: Int = TimeZone.current.secondsFromGMT(for: pass.start)
         // Historiken för tiden kan ligga i en senare dygnsfil än passets egen (se ovan).
-        let sökTill: Date = min(now, pass.start.addingTimeInterval(PassHistory.searchSeconds)).addingTimeInterval(1)
+        let sökTill: Date = min(now, pass.start.addingTimeInterval(PassHistory.searchSeconds))
+        return poster(från: från, till: till, nådd: till, sökTill: sökTill).records
+            .map { (r: K18Record) -> PassHistory.Reading in PassHistory.Reading(time: r.time, bpm: r.pulse) }
+    }
+
+    /// Bandets poster i `[från, till)` ur dygnens filer, i filerna fram till `sökTill` eller tills historiken nått
+    /// `nådd`. Delas av passet (`omkring`) och nuläget (BESLUT B200). Körs aldrig på huvudkön.
+    static func poster(från: Date, till: Date, nådd: Date, sökTill: Date) -> K18Series {
+        let zon: Int = TimeZone.current.secondsFromGMT(for: från)
         var samlare = K18Collector(from: från, to: till)
-        for stam in DayLog.stems(touching: från, to: sökTill, utcOffsetSeconds: zon) {
+        for stam in DayLog.stems(touching: från, to: sökTill.addingTimeInterval(1), utcOffsetSeconds: zon) {
             guard NightFiles.size(stam) > 0, let fil = K18Nights.load(stam) else { continue }
             if let ramar = fil.frames {
                 samlare.read(log: ramar)
             } else if let data = fil.archive, let arkiv = try? DayArchive.decode(data) {
                 samlare.read(archive: arkiv)
             }
-            if let sista = samlare.series().records.last, Double(sista.time) >= till.timeIntervalSince1970 { break }
+            if let sista = samlare.series().records.last, Double(sista.time) >= nådd.timeIntervalSince1970 { break }
         }
-        return samlare.series().records.map { (r: K18Record) -> PassHistory.Reading in
-            PassHistory.Reading(time: r.time, bpm: r.pulse)
-        }
+        return samlare.series()
     }
 }

@@ -67,6 +67,15 @@ final class PulseControlTests: XCTestCase {
         XCTAssertNil(m?.sensorContact)
         // Platsen från Whoop 4 (i17) läses inte: ett paket med en rimlig puls bara där ger ingen puls.
         XCTAssertNil(RealtimePulse.measurement(inner: Self.typ40(bpm: 0, gammalPlats: 72)))
+        // BESLUT B201. Bandets sekund i i2, antalet slag i i9 och slagen från i10 (påhittade tal).
+        var p = Self.typ40(bpm: 72)
+        p.replaceSubrange(2..<6, with: [0x00, 0xD2, 0x49, 0x6B])
+        p.replaceSubrange(9..<14, with: [2, 0x20, 0x03, 0x52, 0x03])
+        let slag = RealtimePulse.measurement(inner: p)
+        XCTAssertEqual(slag?.bandTime, 0x6B49_D200)
+        XCTAssertEqual(slag?.rrMilliseconds, [800, 850])
+        p[9] = 5
+        XCTAssertEqual(RealtimePulse.measurement(inner: p)?.rrMilliseconds, [])
         XCTAssertEqual(RealtimePulse.bpmOffset, 8)
     }
 

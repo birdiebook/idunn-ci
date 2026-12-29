@@ -555,6 +555,8 @@ struct MorningCardStack: View {
     @Environment(\.paslag) private var paslag
     /// BESLUT B187. De sparade passen; dagens står ovanför stressen.
     @Environment(\.morgonPass) private var morgonPass
+    /// BESLUT B200. Nulägets mätningar; kortet står bara på dagens sida.
+    @Environment(\.nuläge) private var nuläge
 
     /// BESLUT B65. Huvudtalen med morgonens sömnbehov (Behov, Ikväll och veckans fråga).
     private var h: Huvudtal { huvudtal.för(card.day) }
@@ -613,6 +615,16 @@ struct MorningCardStack: View {
             let förslagen: [PassDetection.Candidate] = morgonPass.förslag(dag: card.day.daysSince1970)
             if !förslagen.isEmpty {
                 MorgonForslag(förslag: förslagen, actions: morgonPass.actions).padding(.bottom, 12)
+            }
+            // BESLUT B200. Nuläget: en mätning i vila utan pass, ovanför stressen.
+            if let n = nuläge, card.day == NulägeIdag.dag(Date()) {
+                NavigationLink {
+                    NulägeVy()
+                } label: {
+                    NulägeKort(mätning: n.mätningar.first { (x: SpotCheck) -> Bool in NulägeIdag.dag(x) == card.day })
+                }
+                .buttonStyle(.plain)
+                .padding(.bottom, 12)
             }
             // BESLUT B173 · BESLUT B186. Stressen: dygnets kurva, bara när den finns (B65), under Ikväll.
             if let p = paslag[card.day] {

@@ -40,17 +40,25 @@ public enum K18Beats {
     /// METOD M28. Posterna från och med `onset` till före `wake` (Unix-sekunder,
     /// sömnperioden ur METOD M26) som en inspelning. Batteriet saknas.
     public static func recording(_ series: K18Series, onset: Int, wake: Int) -> NightRecording {
+        recording(samples: series.records.filter { (r: K18Record) -> Bool in r.time >= onset && r.time < wake }
+            .map(sample))
+    }
+
+    /// Notiser i tidsordning, en per sekund, med en tom notis för varje saknad sekund (se Glapp ovan). Delas av
+    /// historiken och nulägets livepuls (METOD M90).
+    static func recording(samples all: [HeartRateSample]) -> NightRecording {
         var samples: [HeartRateSample] = []
         var previous: Int?
-        for r in series.records where r.time >= onset && r.time < wake {
-            if let p = previous, r.time - p > 1, r.time - p <= Int(RRCleaning.gapSeconds) {
-                for s in (p + 1)..<r.time {
+        for r in all {
+            let t: Int = Int(r.time.timeIntervalSince1970)
+            if let p = previous, t - p > 1, t - p <= Int(RRCleaning.gapSeconds) {
+                for s in (p + 1)..<t {
                     samples.append(HeartRateSample(time: Date(timeIntervalSince1970: Double(s)), bpm: 0,
                                                    rrMilliseconds: []))
                 }
             }
-            samples.append(sample(r))
-            previous = r.time
+            samples.append(r)
+            previous = t
         }
         return NightRecording(samples: samples)
     }
