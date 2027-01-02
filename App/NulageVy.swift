@@ -131,10 +131,9 @@ struct NulägeSkärm: View {
                     mäter(p)
                     knapp("Avbryt", fylld: false, avbryt)
                 } else {
-                    knapp("Mät för säkrare tal", fylld: true, starta)
+                    knapp("Mät för säkrare tal", fylld: puls != nil, starta)
                         .disabled(puls == nil)
-                        .opacity(puls == nil ? 0.4 : 1)
-                    Text("Talen ovan är den senaste minuten och svänger. En mätning räknar två minuter i vila och sparas, "
+                    Text("Talen ovan svänger från stund till stund. En mätning räknar två minuter i vila och sparas, "
                          + "så att du kan jämföra. Den blir inget pass.")
                         .font(.system(size: 12))
                         .foregroundStyle(Tema.dim)
